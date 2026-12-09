@@ -507,7 +507,8 @@ const sourceEntry = (rootInvocation) => new sdk.xdr.SorobanAuthorizationEntry({ 
 // aggregator's swap_exact_in with seven arguments (routes from the quote's
 // distribution), and one source-account authorization entry for that call with
 // the transfer of amount_in of token_in to the aggregator below it. args edits
-// the seven arguments; auth replaces the entries, given the builders of their parts.
+// the seven arguments; auth replaces the entries, given the builders of their parts; extraOp appends
+// a payment (true) or the operation given.
 function mainnetBuiltOf(quote, { user = OWNER, source = OWNER, contract = AGGREGATOR, fn = "swap_exact_in", tokenIn = quote.assetIn, tokenOut = quote.assetOut, amountIn = BigInt(quote.amountIn),
   minOut = BigInt(quote.otherAmountThreshold), distribution = quote.rawTrade.distribution, args = (a) => a, auth, extraOp = false, fee = "107256", timeout = 180 } = {}) {
   const partner = sdk.nativeToScVal({ bps: sdk.nativeToScVal(0, { type: "u32" }), id: sdk.nativeToScVal("partner01", { type: "symbol" }) });
@@ -517,7 +518,7 @@ function mainnetBuiltOf(quote, { user = OWNER, source = OWNER, contract = AGGREG
   const entries = auth ? auth({ rootOf, transfer, seven, amountIn, minOut }) : [sourceEntry(rootOf())];
   const builder = new sdk.TransactionBuilder(new sdk.Account(source, "1"), { fee, networkPassphrase: MAINNET_NET.passphrase })
     .addOperation(sdk.Operation.invokeContractFunction({ contract, function: fn, args: seven, auth: entries }));
-  if (extraOp) builder.addOperation(sdk.Operation.payment({ destination: sdk.Keypair.random().publicKey(), asset: sdk.Asset.native(), amount: "1" }));
+  if (extraOp) builder.addOperation(extraOp === true ? sdk.Operation.payment({ destination: sdk.Keypair.random().publicKey(), asset: sdk.Asset.native(), amount: "1" }) : extraOp);
   const tx = (Array.isArray(timeout) ? builder.setTimebounds(...timeout) : builder.setTimeout(timeout)).build();
   return { status: 201, body: { xdr: tx.toXDR(), action: "SIGN_TRANSACTION" } };
 }
@@ -614,4 +615,55 @@ test("an aggregator failure is reported with the aggregator's wording and addres
   const h = harness({ api: [quote, mainnetBuiltOf(quote.body)], polls: [{ status: "FAILED", resultXdr: trapped, diagnosticEventsXdr: [failingEvent(AGGREGATOR, 7)] }] }, MAINNET_NET);
   await assert.rejects(h.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), [quote.body.assetIn, quote.body.assetOut]),
     (err) => err.message === `${h.vault.AGGREGATOR_ERRORS[7]} (aggregator ${AGGREGATOR} error 7) Transaction ${h.calls.hashes[0]} failed onchain; only the fee was charged.`);
+});
+
+test("swapExactIn's accept hook sees the quote that is then built: one it refuses is neither built nor signed, on testnet, on the mainnet aggregator and on the retry", async () => {
+  const quote = mainnetQuote("BTC", "buy", 10);
+  for (const [api, amountIn, path, net] of [[swapApi(100000000n, 654087498n), 100000000n, [USDC, XLM], TESTNET],
+    [[quote, mainnetBuiltOf(quote.body)], BigInt(quote.body.amountIn), [quote.body.assetIn, quote.body.assetOut], MAINNET_NET]]) {
+    const refusal = new Error("above the limit");
+    const refused = harness({ api: [...api] }, net);
+    await assert.rejects(refused.vault.swapExactIn(OWNER, amountIn, path, () => assert.fail("signed"), 0n, async () => { throw refusal; }), (err) => err === refusal);
+    assert.deepEqual([refused.calls.api.map(c => c.url), refused.calls.signed], [["/api/soroswap/quote"], 0], net.label);
+    const seen = [];
+    const accepted = harness({ api: [...api], polls: [{ status: "SUCCESS", ledger: 81, returnValue: i128(5) }] }, net);
+    await accepted.vault.swapExactIn(OWNER, amountIn, path, undefined, 0n, async (quoted) => { seen.push(quoted); });
+    assert.equal(seen.length, 1, net.label);
+    assert.deepEqual([seen[0].amountOut, seen[0].minOut], [BigInt(api[0].body.amountOut), BigInt(api[0].body.otherAmountThreshold)], net.label);
+    assert.deepEqual(accepted.calls.api[1].body.quote, seen[0].quote, net.label);
+    assert.deepEqual(accepted.calls.signedXdr, [api[1].body.xdr], net.label);
+  }
+  // A resource failure quotes again: the new quote passes the hook before it is built, and a refusal of it signs nothing more.
+  const seen = [];
+  const retried = harness({ api: [...swapApi(10n, 20n), ...swapApi(10n, 21n)], polls: [{ status: "FAILED", resultXdr: resourceFailure }, { status: "SUCCESS", ledger: 9, returnValue: amounts(10, 21) }] });
+  await retried.vault.swapExactIn(OWNER, BigInt(10), [USDC, XLM], undefined, 0n, async (quoted) => { seen.push(quoted.amountOut); });
+  assert.deepEqual([seen, retried.calls.signed], [[20n, 21n], 2]);
+  const refusal = new Error("above the limit");
+  const stopped = harness({ api: [...swapApi(10n, 20n), ...swapApi(10n, 15n)], polls: [{ status: "FAILED", resultXdr: resourceFailure }] });
+  await assert.rejects(stopped.vault.swapExactIn(OWNER, BigInt(10), [USDC, XLM], undefined, 0n, async (quoted) => { if (quoted.amountOut < 20n) throw refusal; }), (err) => err === refusal);
+  assert.deepEqual([stopped.calls.api.map(c => c.url), stopped.calls.signed], [["/api/soroswap/quote", "/api/soroswap/build", "/api/soroswap/quote"], 1]);
+});
+
+test("on the mainnet aggregator a fee-bump envelope around the quoted swap, or the quoted swap followed by a second contract call, is never signed", async () => {
+  const quote = mainnetQuote("BTC", "buy", 10);
+  const { assetIn, assetOut } = quote.body;
+  const valid = sdk.TransactionBuilder.fromXDR(mainnetBuiltOf(quote.body).body.xdr, MAINNET_NET.passphrase);
+  const feeBump = sdk.TransactionBuilder.buildFeeBumpTransaction(OWNER, "200000", valid, MAINNET_NET.passphrase);
+  assert.ok(sdk.TransactionBuilder.fromXDR(feeBump.toXDR(), MAINNET_NET.passphrase) instanceof sdk.FeeBumpTransaction);
+  const drainArgs = [scAddress(OWNER), scAddress(sdk.Keypair.random().publicKey()), i128(quote.body.amountIn)];
+  const drain = sdk.Operation.invokeContractFunction({ contract: assetIn, function: "transfer", args: drainArgs, auth: [sourceEntry(invocation(assetIn, "transfer", drainArgs, []))] });
+  const appended = mainnetBuiltOf(quote.body, { extraOp: drain });
+  assert.deepEqual(sdk.TransactionBuilder.fromXDR(appended.body.xdr, MAINNET_NET.passphrase).operations.map(op => op.type), ["invokeHostFunction", "invokeHostFunction"]);
+  for (const [label, built] of [["fee bump", { status: 201, body: { xdr: feeBump.toXDR(), action: "SIGN_TRANSACTION" } }], ["second contract call", appended]]) {
+    const h = harness({ api: [quote, built] }, MAINNET_NET);
+    await assert.rejects(h.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), [assetIn, assetOut]),
+      (err) => err.message === "The Soroswap API built a transaction that is not the quoted swap on the network's aggregator. Nothing was signed.", label);
+    assert.equal(h.calls.signed, 0, label);
+  }
+  // The testnet router path refuses the envelope too.
+  const [testnetQuote, testnetBuilt] = swapApi(100000000n, 654087498n);
+  const bumped = sdk.TransactionBuilder.buildFeeBumpTransaction(OWNER, "10000000", sdk.TransactionBuilder.fromXDR(testnetBuilt.body.xdr, TESTNET.passphrase), TESTNET.passphrase);
+  const t = harness({ api: [testnetQuote, { ...testnetBuilt, body: { ...testnetBuilt.body, xdr: bumped.toXDR() } }] });
+  await assert.rejects(t.vault.swapExactIn(OWNER, 100000000n, [USDC, XLM]), /not the quoted swap on the manifest router\. Nothing was signed/);
+  assert.equal(t.calls.signed, 0);
 });

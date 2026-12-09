@@ -199,7 +199,7 @@ export async function prepareRun(client, allocation, net, store) {
   return { plan: { legs, kept, rows, capital, quotes, check: testnetCheck(legs, account, position, net.soroswap.network), xlmKept: runKeep(legs, account), liquidity }, open, earlier };
 }
 
-async function executeLeg(client, owner, leg, account, onSigned) {
+async function executeLeg(client, owner, leg, account, onSigned, limit) {
   if (leg.kind === "trustline") return leg.symbol in account.lines ? null : client.addUsdcTrustline(owner, leg.symbol, onSigned);
   if (leg.amountIn <= BigInt(0)) throw new Error("The leg amount is below one atomic unit.");
   const usdc = (amount) => fromUnits(amount, client.net.usdc.decimals);
@@ -208,8 +208,13 @@ async function executeLeg(client, owner, leg, account, onSigned) {
   if (leg.kind === "redeem") return client.exitAll(owner, onSigned);
   // Quoted again and built by the Soroswap API right before the signature; a
   // buy without a quote is not executed. A sell's built minimum must cover
-  // the USDC the plan counts on.
-  return client.swapExactIn(owner, leg.amountIn, leg.path, onSigned, leg.kind === "sell" ? leg.minOut : BigInt(0));
+  // the USDC the plan counts on, and the quote that is built must be within
+  // the run's price-impact limit (limit, bps), measured as before the run.
+  const accept = async ({ amountOut }) => {
+    const steep = impactProblem([leg], { [leg.key]: { impactBps: await impactOf(client, leg, amountOut) } }, client.net, limit);
+    if (steep) throw new Error(`${steep} This leg was not signed.`);
+  };
+  return client.swapExactIn(owner, leg.amountIn, leg.path, onSigned, leg.kind === "sell" ? leg.minOut : BigInt(0), accept);
 }
 
 // Run the legs that are not done, in order, stopping at the first failure or
@@ -217,7 +222,9 @@ async function executeLeg(client, owner, leg, account, onSigned) {
 // nor its trustline, and the other legs still run; a sell without a quote,
 // or any other quote failure (rate limit, API outage, missing key), stops the
 // run, because the buys spend its USDC. A swap whose fresh quote is above the
-// price impact limit (impactLimit of limitBps) stops the run before anything is signed. Before each leg the run stops when
+// price impact limit (impactLimit of limitBps) stops the run before anything
+// is signed, and the quote each swap is built from at its signature is held
+// to the same limit: one above it is not signed and stops the run. Before each leg the run stops when
 // it is no longer active (the panel left or the allocation changed) and refuses
 // while the store holds a record from outside this run. update(key, state)
 // records each leg's state.
@@ -237,7 +244,8 @@ export async function runLegs({ client, owner, generatedAt, legs, states, store,
   }
   for (const leg of pending.filter((l) => l.kind === "trustline" && unquoted.has(l.symbol)))
     update(leg.key, { status: "unavailable", error: `not added: the USDC → ${leg.symbol} swap has no quote` });
-  const steep = impactProblem(pending, impacts, client.net, impactLimit(client.net, limitBps));
+  const limit = impactLimit(client.net, limitBps);
+  const steep = impactProblem(pending, impacts, client.net, limit);
   if (steep) throw new Error(steep);
   const remaining = pending.filter((leg) => !((leg.kind === "swap" || leg.kind === "trustline") && unquoted.has(leg.symbol)));
   const position = remaining.some((leg) => VAULT_LEGS.has(leg.kind)) ? await client.readPosition(owner) : null;
@@ -255,7 +263,7 @@ export async function runLegs({ client, owner, generatedAt, legs, states, store,
       update(leg.key, { status: "submitted", signed: record });
     };
     try {
-      const receipt = await executeLeg(client, owner, leg, account, onSigned);
+      const receipt = await executeLeg(client, owner, leg, account, onSigned, limit);
       if (record) store?.put(owner, { ...record, outcome: { status: "SUCCESS", receipt } });
       update(leg.key, receipt ? { status: "confirmed", receipt } : { status: "skipped" });
     } catch (err) {

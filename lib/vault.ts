@@ -45,7 +45,7 @@
 import {
   Account, Address, Asset, BASE_FEE, Contract, Horizon, Keypair, NotFoundError, Operation,
   TransactionBuilder, humanizeEvents, nativeToScVal, rpc, scValToNative, xdr,
-  type Transaction,
+  Transaction,
 } from "@stellar/stellar-sdk";
 import type { VaultNetworkConfig } from "@/lib/network";
 import { signTx } from "@/components/stellar/walletKit";
@@ -510,14 +510,14 @@ export function vaultClient(net: VaultNetworkConfig) {
     }
   }
 
-  // The built transaction must be the quoted swap and nothing else: the
-  // owner's single swap_exact_tokens_for_tokens on the manifest router, with
+  // The built transaction must be the quoted swap and nothing else, never a
+  // fee-bump envelope around it: the owner's single swap_exact_tokens_for_tokens on the manifest router, with
   // its five arguments: the quote's amount in, its minimum out, its two assets,
   // and to = owner. Its time bound ends within API_TX_SECONDS (plus clock
   // slack), so the pending and expiry rules hold, and its fee is at most MAX_SWAP_FEE.
   function checkBuilt(tx: Transaction, owner: string, quoted: SwapQuote, path: string[]) {
     if (aggregator) {
-      if (!isAggregatorSwap(tx, owner, quoted, path, aggregator))
+      if (!(tx instanceof Transaction) || !isAggregatorSwap(tx, owner, quoted, path, aggregator))
         throw new Error("The Soroswap API built a transaction that is not the quoted swap on the network's aggregator. Nothing was signed.");
       return;
     }
@@ -525,7 +525,7 @@ export function vaultClient(net: VaultNetworkConfig) {
     const call = tx.operations.length === 1 && op.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? op.func.invokeContract : null;
     const [amountIn, minOut, route, to] = call ? call.args.map((arg) => scValToNative(arg)) : [];
     const now = Math.floor(Date.now() / 1000), maxTime = Number(tx.timeBounds?.maxTime ?? 0);
-    if (tx.source !== owner || !call || Address.fromScAddress(call.contractAddress).toString() !== net.router || String(call.functionName) !== "swap_exact_tokens_for_tokens"
+    if (!(tx instanceof Transaction) || tx.source !== owner || !call || Address.fromScAddress(call.contractAddress).toString() !== net.router || String(call.functionName) !== "swap_exact_tokens_for_tokens"
       || call.args.length !== 5 || amountIn !== BigInt(quoted.quote.amountIn as string) || minOut !== quoted.minOut || !Array.isArray(route) || route[0] !== path[0] || route.at(-1) !== path.at(-1) || to !== owner
       || !(maxTime > now && maxTime <= now + API_TX_SECONDS + API_TX_SLACK) || BigInt(tx.fee) > MAX_SWAP_FEE)
       throw new Error("The Soroswap API built a transaction that is not the quoted swap on the manifest router. Nothing was signed.");
@@ -570,9 +570,11 @@ export function vaultClient(net: VaultNetworkConfig) {
 
   // Exact-in swap to the connected account: quoted, built by the API, checked,
   // then signed and submitted. floor is the least minimum accepted (a sell's
-  // share of the minimum its source was valued at). A quote answered "No path found" is marked unquoted;
+  // share of the minimum its source was valued at). accept, when given, sees
+  // the quote that is then built (also on the retry) and refuses it by
+  // throwing: nothing is built or signed. A quote answered "No path found" is marked unquoted;
   // a resource failure is quoted and built again once.
-  async function swapExactIn(owner: string, amountIn: bigint, path: string[], onSigned?: OnSigned, floor = BigInt(0), retried = false): Promise<Receipt> {
+  async function swapExactIn(owner: string, amountIn: bigint, path: string[], onSigned?: OnSigned, floor = BigInt(0), accept?: (quoted: SwapQuote) => Promise<void>, retried = false): Promise<Receipt> {
     const [assetIn, assetOut] = [path[0], path.at(-1)!];
     let quoted;
     try {
@@ -583,11 +585,12 @@ export function vaultClient(net: VaultNetworkConfig) {
     const out = swapReturns(path);
     if (quoted.minOut < floor)
       throw new Error(`The ${assetSymbol(assetIn)} → ${assetSymbol(assetOut)} quote's minimum (${fromUnits(quoted.minOut, out.decimals)} ${out.unit}) is now below the ${fromUnits(floor, out.decimals)} ${out.unit} the allocation was budgeted from. Rebuild the allocation.`);
+    await accept?.(quoted);
     const { xdr: built } = await soroswap("build", { network: net.soroswap.network, quote: quoted.quote, from: owner });
     const tx = TransactionBuilder.fromXDR(built, net.passphrase) as Transaction;
     checkBuilt(tx, owner, quoted, path);
     const action = `Swap ${fromUnits(amountIn, assetOf(assetIn)?.decimals ?? 7)} ${assetSymbol(assetIn)} → ${assetSymbol(assetOut)}`;
-    return submit(tx, action, out, API_TX_SECONDS, onSigned, retried ? null : () => swapExactIn(owner, amountIn, path, onSigned, floor, true));
+    return submit(tx, action, out, API_TX_SECONDS, onSigned, retried ? null : () => swapExactIn(owner, amountIn, path, onSigned, floor, accept, true));
   }
 
   // Preview for the form, shown before anything is signed; the flows below

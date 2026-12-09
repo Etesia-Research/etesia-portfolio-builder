@@ -189,9 +189,10 @@ const ALLOCATION = { owner: OWNER, generated_at: "2026-11-11T12:00:00Z", ...usdc
 const POSITION = { shares: 0n, value: 0n, maxWithdraw: 0n, liquid: 0n, paused: false };
 const symbolOf = (contract) => [...Object.values(TESTNET.assets), ...Object.values(MAINNET_NET.assets)].find(a => a.address === contract).symbol;
 // A scripted client: each signing call reports its envelope, then confirms, fails or ends unknown.
-// quote(amountIn, from, to) is a quote's expected output (twice the input by default); quoted lists the quotes asked.
+// quote(amountIn, from, to) is a quote's expected output (twice the input by default); quoted lists the quotes asked;
+// accepts lists the hook each swap was given for its signing quote.
 function client({ outcomes = {}, checks = [], account = ACCOUNT, noQuote = [], limited = [], position = POSITION, quote = (amountIn) => amountIn * 2n, net = TESTNET } = {}) {
-  const log = [], quoted = [];
+  const log = [], quoted = [], accepts = [];
   let n = 0;
   const sign = (name, onSigned) => {
     const signed = { hash: String(++n).repeat(64).slice(0, 64), maxTime: 1000 };
@@ -202,7 +203,7 @@ function client({ outcomes = {}, checks = [], account = ACCOUNT, noQuote = [], l
     if (outcome === "unknown") throw Object.assign(new Error(`Transaction ${signed.hash} outcome unknown`), { unknown: signed });
     return { action: name, hash: signed.hash, ledger: 50 + n, returned: `${n} units` };
   };
-  return { log, quoted, net, SHARES: vaultLib.vaultClient(TESTNET).SHARES, swapReturns: (p) => ({ decimals: 7, unit: symbolOf(p.at(-1)) }),
+  return { log, quoted, accepts, net, SHARES: vaultLib.vaultClient(TESTNET).SHARES, swapReturns: (p) => ({ decimals: 7, unit: symbolOf(p.at(-1)) }),
     vaultError: (err) => err.message, readUsdcLine: async () => account,
     quoteSwap: async (amountIn, p) => { log.push(`quote ${p.map(symbolOf).join("→")}`);
       if (noQuote.includes(symbolOf(p.at(-1)))) throw Object.assign(new Error(`No Soroswap testnet quote for ${p.map(symbolOf).join(" → ")}: Soroswap API 400: No path found`), { noPath: true });
@@ -212,7 +213,7 @@ function client({ outcomes = {}, checks = [], account = ACCOUNT, noQuote = [], l
       return { amountOut, minOut: amountOut * 9950n / 10000n, quote: {} }; },
     preview: async () => 1000000000000n,
     // lib/vault.ts quotes and builds through the Soroswap API inside swapExactIn (tests/vault.test.cjs).
-    swapExactIn: async (owner, amountIn, p, onSigned, floor) => { log.push({ amountIn, floor, to: owner });
+    swapExactIn: async (owner, amountIn, p, onSigned, floor, accept) => { log.push({ amountIn, floor, to: owner }); accepts.push(accept);
       if (outcomes[`swap ${symbolOf(p.at(-1))}`] === "unquoted") throw Object.assign(new Error(`No Soroswap testnet quote for ${p.map(symbolOf).join(" → ")}: No path found`), { unquoted: true });
       return sign(`swap ${symbolOf(p.at(-1))}`, onSigned); },
     addUsdcTrustline: async (owner, symbol, onSigned) => sign(`trustline ${symbol}`, onSigned),
@@ -242,8 +243,10 @@ test("legs run in order, each swap quoted before the run and executed through th
   assert.deepEqual(signedCalls(c), ["trustline tRESERVE", "swap XLM", "swap tRESERVE", "deposit 7"]);
   const quoteIndex = c.log.indexOf("quote USDC→XLM"), swap = c.log.find(e => e.amountIn === 65000000n);
   assert.ok(quoteIndex >= 0 && quoteIndex < c.log.indexOf(swap));
-  // swapExactIn quotes again and builds right before the signature; only the funding swap has a floor.
+  // swapExactIn quotes again and builds right before the signature; only the funding swap has a floor,
+  // and every swap carries the hook that holds its signing quote to the price-impact limit.
   assert.deepEqual(swap, { amountIn: 65000000n, floor: 0n, to: OWNER });
+  assert.deepEqual(c.accepts.map(a => typeof a), ["function", "function"]);
   assert.ok(Object.values(states).every(s => s.status === "confirmed"));
   // Confirmed legs stay stored with their receipts, so a reload does not forget them.
   assert.deepEqual(store.list(OWNER).map(r => [r.leg, r.outcome.status, r.outcome.receipt.hash]), Object.entries(states).map(([key, s]) => [key, "SUCCESS", s.receipt.hash]));
@@ -1023,4 +1026,90 @@ test("the price-impact limit field shows what is typed: empty or invalid applies
   await assert.rejects(runAt(steep, "9"), { message: "Sell · BTC → USDC: price impact 6.00% is above the 5% price-impact limit. Lower the BTC source's amount and rebuild." });
   assert.deepEqual([signedCalls(c), signedCalls(steep)], [[], []]);
   assert.equal(await runAt(c, "3"), true);
+});
+
+// ---------- The price-impact limit at the signature ----------
+
+// Swaps to or from symbol go through the real lib/vault.ts swapExactIn; the client's other legs stay scripted. Its
+// Soroswap API quotes at signing(amountIn, from, to) and builds the router swap of the quote, and its RPC confirms
+// that swap. calls records each API call and each signature.
+function realSwaps(c, symbol, signing) {
+  const calls = { api: [], signed: 0 };
+  const i128 = (value) => sdk.nativeToScVal(BigInt(value), { type: "i128" });
+  class Server { async sendTransaction() { return { status: "PENDING" }; } async pollTransaction() { return { status: "SUCCESS", ledger: 99, returnValue: i128(1) }; } }
+  const reply = (body) => new Response(JSON.stringify(body), { status: 201 });
+  const lib = load("lib/vault.ts", { "@stellar/stellar-sdk": { ...sdk, rpc: { ...sdk.rpc, Server } }, "@/lib/network": network, "@/lib/quant": {},
+    "@/components/stellar/walletKit": { signTx: async (xdr) => { calls.signed++; return xdr; } } }, { fetch: async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.api.push(url);
+    if (url === "/api/soroswap/build") return reply({ xdr: new sdk.TransactionBuilder(new sdk.Account(body.from, "1"), { fee: "100000", networkPassphrase: c.net.passphrase })
+      .addOperation(new sdk.Contract(c.net.router).call("swap_exact_tokens_for_tokens", i128(body.quote.amountIn), i128(body.quote.otherAmountThreshold),
+        sdk.nativeToScVal([body.quote.assetIn, body.quote.assetOut].map((a) => sdk.Address.fromString(a))), sdk.Address.fromString(body.from).toScVal(), sdk.nativeToScVal(1n, { type: "u64" })))
+      .setTimeout(180).build().toXDR() });
+    const out = signing(BigInt(body.amount), symbolOf(body.assetIn), symbolOf(body.assetOut));
+    return reply({ assetIn: body.assetIn, assetOut: body.assetOut, tradeType: "EXACT_IN", amountIn: body.amount, amountOut: String(out), otherAmountThreshold: String(out * 9950n / 10000n) });
+  } });
+  const real = lib.vaultClient(c.net).swapExactIn, scripted = c.swapExactIn;
+  c.swapExactIn = (owner, amountIn, p, ...rest) => [p[0], p.at(-1)].map(symbolOf).includes(symbol) ? real(owner, amountIn, p, ...rest) : scripted(owner, amountIn, p, ...rest);
+  return calls;
+}
+// Run the legs with a memory store: the result, the leg states and the store.
+async function runStored(c, legs) {
+  const states = {}, store = panel.pendingStore(() => memoryStorage());
+  const result = await panel.runLegs({ client: c, owner: OWNER, generatedAt: ALLOCATION.generated_at, legs, states, store, update: (key, state) => { states[key] = state; } });
+  return { result, states, store };
+}
+// The leg at key failed with message and nothing of it was built, signed or stored; the legs before it stay
+// confirmed and stored, and the run stopped there.
+function stoppedAt(legs, key, { result, states, store }, calls, message) {
+  const at = legs.findIndex((l) => l.key === key);
+  assert.ok(at > 0, key);
+  assert.equal(result, false);
+  assert.deepEqual([states[key].status, states[key].error], ["failed", message]);
+  assert.deepEqual([calls.api, calls.signed], [["/api/soroswap/quote"], 0]);
+  assert.ok(legs.slice(0, at).every((l) => states[l.key].status === "confirmed"), JSON.stringify(Object.keys(states)));
+  assert.ok(legs.slice(at + 1).every((l) => states[l.key] === undefined));
+  assert.deepEqual(store.list(OWNER).map((r) => [r.leg, r.outcome.status]), legs.slice(0, at).map((l) => [l.key, "SUCCESS"]));
+}
+const BUYS = { ...ALLOCATION, ...usdcSource(5000000000n), positions: { eth: { allocation_fraction: .5 }, xlm: { allocation_fraction: .475 }, usdc: { allocation_fraction: .025 } } };
+
+test("a buy whose quote at the signature is above the price-impact limit is not built or signed and stops the run; the legs before it stay confirmed", async () => {
+  // The run-start quotes are at the reference rate (impact 0); the real swapExactIn's own quote is 10% below it.
+  for (const [net, allocation, symbol, limit] of [[MAINNET_NET, BUYS, "XLM", "1% price-impact limit. Lower the sources' amounts and rebuild or raise the limit (at most 5%)."],
+    [TESTNET, ALLOCATION, "tRESERVE", "2% limit of the shallow testnet pool. Lower the sources' amounts and rebuild."]]) {
+    const c = client({ net });
+    const calls = realSwaps(c, symbol, (amountIn) => amountIn * 18n / 10n);
+    const { legs } = execution.testnetLegs(allocation, net);
+    const key = `swap:${symbol}`;
+    stoppedAt(legs, key, await runStored(c, legs), calls, `${panel.legLabel(legs.find((l) => l.key === key))}: price impact 10.00% is above the ${limit} This leg was not signed.`);
+  }
+});
+
+test("a sell whose quote at the signature still covers its floor but is above the price-impact limit is not built or signed and stops the run", async () => {
+  // The price rose since the valuation: the run-start quotes and the fresh reference quotes are at the new rate,
+  // and the sell's signing quote is back at the valued rate, so its minimum still covers the floor.
+  const testnet = client({ quote: (amountIn, from) => from === "XLM" ? amountIn / 4n : amountIn * 2n });
+  const testnetCalls = realSwaps(testnet, "XLM", (amountIn) => amountIn * 21n / 100n);
+  const testnetLegs = execution.testnetLegs(XLM_SOURCE, TESTNET).legs;
+  assert.ok(testnetLegs[1].amountIn * 21n / 100n * 9950n / 10000n >= testnetLegs[1].minOut);
+  stoppedAt(testnetLegs, "sell:XLM", await runStored(testnet, testnetLegs), testnetCalls,
+    "Sell · XLM → USDC: price impact 16.00% is above the 2% limit of the shallow testnet pool. Lower the XLM source's amount and rebuild. This leg was not signed.");
+  const mainnet = client({ net: MAINNET_NET, account: HOLDER, quote: (amountIn, from) => from === "ETH" ? amountIn * 3200n : from === "BTC" ? amountIn * 50000n : amountIn * 2n });
+  const mainnetCalls = realSwaps(mainnet, "ETH", (amountIn) => amountIn * 3000n);
+  const mainnetLegs = execution.testnetLegs(SELLS, MAINNET_NET).legs;
+  assert.equal(mainnetLegs[1].amountIn * 3000n * 9950n / 10000n, mainnetLegs[1].minOut); // exactly at the floor
+  stoppedAt(mainnetLegs, "sell:ETH", await runStored(mainnet, mainnetLegs), mainnetCalls,
+    "Sell · ETH → USDC: price impact 6.25% is above the 1% price-impact limit. Lower the ETH source's amount and rebuild or raise the limit (at most 5%). This leg was not signed.");
+});
+
+test("a swap whose quote at the signature is within the price-impact limit is built, signed and confirmed, and the run signs every leg", async () => {
+  // 1% below the reference rate, under the testnet's 2% limit.
+  const c = client();
+  const calls = realSwaps(c, "tRESERVE", (amountIn) => amountIn * 198n / 100n);
+  const { legs } = execution.testnetLegs(ALLOCATION, TESTNET);
+  const { result, states, store } = await runStored(c, legs);
+  assert.equal(result, true);
+  assert.deepEqual([calls.api, calls.signed], [["/api/soroswap/quote", "/api/soroswap/build"], 1]);
+  assert.ok(legs.every((l) => states[l.key].status === "confirmed"));
+  assert.deepEqual(store.list(OWNER).map((r) => r.leg), legs.map((l) => l.key));
 });
