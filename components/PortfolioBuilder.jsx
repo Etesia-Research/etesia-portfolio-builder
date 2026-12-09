@@ -23,12 +23,16 @@ const EMPTY_HOLDINGS = {};
 const RESERVE_IDS = new Set(['usdc', 'eurc', 'ustry']);
 
 
-// On testnet only products with a Soroswap testnet market for the same asset,
-// the testnet vault and USDC can be selected (lib/execution.ts testnetSelectable).
-const selectableOn = (network, id) => network !== 'testnet' || testnetSelectable(id, TESTNET);
+// The network a mode executes on: the Etesia-TF deployment there, or null
+// while there is none (mainnet, until the registry holds its deployment), where
+// the simulation runs instead.
+const executionNet = (network) => VAULTS.find(v => v.coin === 'etesia-tf').networks[network];
+// On an execution network only products with a Soroswap market there for the same asset,
+// the vault deployed there and USDC can be selected (lib/execution.ts testnetSelectable).
+const selectableOn = (network, id) => { const net = executionNet(network); return !net || testnetSelectable(id, net); };
 // The risk cap (percent annual volatility) until the slider is moved; switching networks resets it.
 const defaultBudget = (network) => network === 'testnet' ? '15' : '25';
-const notSelectable = (tk) => `Not selectable on testnet · no Soroswap testnet market for ${tk}`;
+const notSelectable = (network, tk) => `Not selectable on ${network} · no Soroswap ${network} market for ${tk}`;
 
 // Existing truncation style, e.g. GA7Q…3K2M (4 + … + 4).
 const truncateAddr = (a) => (a && a.length > 9 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a);
@@ -130,7 +134,7 @@ function Ticker({ coins, network }) {
 }
 
 function ConnectScreen({ onConnect, connecting, error, network }) {
-  const config = network === 'testnet' ? TESTNET : MAINNET;
+  const net = executionNet(network), config = net ?? MAINNET;
   const wallets = [
     { kind: 'Freighter', sub: 'Browser extension', glyph: '◉' },
     { kind: 'Albedo', sub: 'Web signer', glyph: '◐' },
@@ -145,11 +149,12 @@ function ConnectScreen({ onConnect, connecting, error, network }) {
         <h3>Begin by <em>connecting</em><br/>your Stellar wallet.</h3>
         <p>
           {network === 'testnet' ? <>Etesia calculates risk-parity allocations from daily market data. Explore the product universe,
-          compare the testnet vault, and execute allocations from your testnet balances as wallet-signed testnet transactions.</> : <>Etesia calculates risk-parity allocations from daily market data. Explore the product universe,
+          compare the testnet vault, and execute allocations from your testnet balances as wallet-signed testnet transactions.</> : net ? <>Etesia calculates risk-parity allocations from daily market data. Explore the product universe,
+          compare the mainnet vault, and execute allocations from your wallet balances as wallet-signed mainnet transactions.</> : <>Etesia calculates risk-parity allocations from daily market data. Explore the product universe,
           compare the simulated vault, and preview allocations using your wallet balances.</>}
         </p>
         <p className="mono" style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 14, letterSpacing: '0.06em' }}>
-          {network === 'testnet' ? <>Network · Stellar Testnet &nbsp;·&nbsp; Execution · Wallet-signed testnet transactions, test funds only</> : <>Network · Stellar Mainnet &nbsp;·&nbsp; Execution · Simulated</>}
+          {network === 'testnet' ? <>Network · Stellar Testnet &nbsp;·&nbsp; Execution · Wallet-signed testnet transactions, test funds only</> : net ? <>Network · Stellar Mainnet &nbsp;·&nbsp; Execution · Wallet-signed mainnet transactions</> : <>Network · Stellar Mainnet &nbsp;·&nbsp; Execution · Simulated</>}
         </p>
         {connecting && (
           <p className="mono" style={{ fontSize: 11, color: 'var(--ink-2)', marginTop: 12, letterSpacing: '0.04em' }}>
@@ -205,7 +210,7 @@ function CoinCard({ coin, network, selected, correlation, correlationLoading, ha
       <div className="top"><ProductLogo coin={coin} className="glyph" /><div className="check">{selected ? '✓' : ''}</div></div>
       <div className="name-line"><div className="tk">{coin.tk}</div><div className="nm">{coin.name}</div></div>
       {vault && <div className="product-status">{vaultStatus(network, deployment)}</div>}
-      {!selectable && <div className="product-status">{notSelectable(coin.tk)}</div>}
+      {!selectable && <div className="product-status">{notSelectable(network, coin.tk)}</div>}
       {coin.simulated && !vault && <div className="product-status">Under construction · simulated returns</div>}
       {!coin.simulated && !coin.allocationSupported && <div className="product-status">Analytics only · allocation API update required</div>}
       {['eth', 'btc'].includes(coin.id) && <div className="data-note">Underlying price history</div>}
@@ -273,7 +278,7 @@ function CashReservePanel({ selected, onChange, supported, coins, network = 'mai
       const coin = coins.find(c => c.id === option.id);
       const selectable = selectableOn(network, option.id);
       const available = !!coin && supported.includes(option.id) && selectable;
-      const reason = !selectable ? notSelectable(option.id.toUpperCase()) : !coin ? 'Daily data unavailable' : !supported.includes(option.id) ? 'Reserve API update required' : 'Daily history available';
+      const reason = !selectable ? notSelectable(network, option.id.toUpperCase()) : !coin ? 'Daily data unavailable' : !supported.includes(option.id) ? 'Reserve API update required' : 'Daily history available';
       const standIn = network === 'testnet' && option.id === 'ustry' ? ` · USTRY stand-in on testnet: Etesia-issued tRESERVE ${TESTNET.assets.tRESERVE.address}` : '';
       return <label key={option.id} className={`reserve-option ${selected.includes(option.id) ? 'selected' : ''}`}>
         <input type="checkbox" checked={selected.includes(option.id)} disabled={!available && !selected.includes(option.id)} onChange={() => onChange(selected.includes(option.id) ? selected.filter(id => id !== option.id) : [...selected, option.id])} />
@@ -287,23 +292,26 @@ function CashReservePanel({ selected, onChange, supported, coins, network = 'mai
 }
 
 // The wallet's holdings that can source an allocation or a rebalance, each
-// with its selectable maximum in units. Testnet: XLM (less the most a run
-// keeps back), USDC, tRESERVE (the USTRY stand-in) and the vault's shares;
-// mainnet: the universe holdings. testnet is the account and vault position
-// read for the connected owner.
-function holdingRows(network, coins, balByTk, testnet) {
+// with its selectable maximum in units. On an execution network: XLM (less the
+// most a run keeps back), USDC, each other market asset there (on testnet
+// tRESERVE, the USTRY stand-in) and the vault's shares; without one: the
+// universe holdings. onchain is the account and vault position read for the
+// connected owner.
+function holdingRows(network, coins, balByTk, onchain) {
   const coin = (tk) => coins.find(c => c.tk === tk);
   const units = (tk) => BigInt(Math.round((balByTk[tk] ?? 0) * 1e7));
-  if (network !== 'testnet') return coins.filter(c => (balByTk[c.tk] ?? 0) > 0).map(c => ({ symbol: c.tk, coin: c, name: c.name, held: units(c.tk), max: units(c.tk), decimals: 7 }));
-  const keep = testnet?.account ? xlmSourceKeep(testnet.account, TESTNET) : null;
-  const xlm = units('XLM'), position = testnet?.position;
-  const keepNote = keep != null ? `MAX keeps ${tokenUnits(keep)} XLM back for fees and the account reserve` : testnet?.accountError ? 'could not read the testnet account' : 'reading the testnet account…';
+  const net = executionNet(network);
+  if (!net) return coins.filter(c => (balByTk[c.tk] ?? 0) > 0).map(c => ({ symbol: c.tk, coin: c, name: c.name, held: units(c.tk), max: units(c.tk), decimals: 7 }));
+  const keep = onchain?.account ? xlmSourceKeep(onchain.account, net) : null;
+  const xlm = units('XLM'), position = onchain?.position;
+  const keepNote = keep != null ? `MAX keeps ${tokenUnits(keep)} XLM back for fees and the account reserve` : onchain?.accountError ? `could not read the ${network} account` : `reading the ${network} account…`;
   return [
     { symbol: 'XLM', coin: coin('XLM'), name: `${coin('XLM')?.name ?? 'Stellar Lumens'} · ${keepNote}`,
       held: xlm, max: keep != null && xlm > keep ? xlm - keep : BigInt(0), decimals: 7 },
     { symbol: 'USDC', coin: coin('USDC'), name: coin('USDC')?.name ?? 'USD Coin', held: units('USDC'), max: units('USDC'), decimals: 7 },
-    { symbol: 'tRESERVE', coin: coin('USTRY'), name: 'USTRY stand-in on testnet', held: units('tRESERVE'), max: units('tRESERVE'), decimals: 7 },
-    position && { symbol: 'ETESIA-TF', coin: coin('ETESIA-TF'), name: `Vault shares · ${fromUnits(position.value, TESTNET.usdc.decimals)} USDC`, held: position.shares, max: position.shares, decimals: SHARE_DECIMALS, value: position.value },
+    ...Object.entries(net.markets).filter(([id]) => id !== 'xlm').map(([id, symbol]) => { const product = coins.find(c => c.id === id);
+      return { symbol, coin: product, name: symbol === 'tRESERVE' ? 'USTRY stand-in on testnet' : product?.name ?? symbol, held: units(symbol), max: units(symbol), decimals: 7 }; }),
+    position && { symbol: 'ETESIA-TF', coin: coin('ETESIA-TF'), name: `Vault shares · ${fromUnits(position.value, net.usdc.decimals)} USDC`, held: position.shares, max: position.shares, decimals: SHARE_DECIMALS, value: position.value },
   ].filter(row => row && row.held > BigInt(0));
 }
 
@@ -328,18 +336,19 @@ const closeRate = (value) => value == null ? null : { out: BigInt(Math.round(val
 const ONE_UNIT = BigInt(10000000);
 // A derived USDC value as its field shows it: two decimals, rounded down, so typing it back stays within the amount.
 const usdcValue = (units) => { const cents = units / BigInt(100000); return `${cents / BigInt(100)}.${String(cents % BigInt(100)).padStart(2, '0')}`; };
-// A testnet build needs the vault position only when the vault is a selected source or in the basket.
+// A build on an execution network needs the vault position only when the vault is a selected source or in the basket.
 const needsPosition = (sources, allocationCoins) => 'ETESIA-TF' in sources || allocationCoins.some(c => c.tk === 'ETESIA-TF');
 const amountOf = (quantity, decimals) => Number(fromUnits(quantity, decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 });
 
-function FundingPanel({ coins, allocationCoins, network = 'mainnet', testnet, sources, setSources, onBuild, building, error, budget, setBudget, reserveSelector, reserveValid }) {
+function FundingPanel({ coins, allocationCoins, network = 'mainnet', onchain, sources, setSources, onBuild, building, error, budget, setBudget, reserveSelector, reserveValid }) {
   const bySymbol = usePriceStore(s => s.bySymbol);
   // Real onchain holdings (Horizon) — never the static sample data.
   const address = useStellarWalletStore(s => s.address);
   const balByTk = useBalanceStore(s => s.address === address ? s.byTk : EMPTY_HOLDINGS);
   const balLoaded = useBalanceStore(s => s.address === address && s.lastUpdated != null);
   const balError = useBalanceStore(s => s.address === address ? s.error : null);
-  const account = testnet?.owner === address ? testnet : null;
+  const net = executionNet(network);
+  const account = onchain?.owner === address ? onchain : null;
   const rows = useMemo(() => holdingRows(network, coins, balByTk, account), [network, coins, balByTk, account]);
   const entries = sourceParts(rows, sources);
   const parts = entries.map(e => e.error ? null : e.part);
@@ -358,12 +367,14 @@ function FundingPanel({ coins, allocationCoins, network = 'mainnet', testnet, so
       .then(({ amountOut }) => ({ out: amountOut, in: ONE_UNIT }), err => ({ error: client.vaultError(err) }))
       .then(rate => setQuotes(current => current[symbol] === marker ? { ...current, [symbol]: rate } : current));
   }, [address, quoting.join(',')]);
-  const rateOf = (r) => network !== 'testnet' ? closeRate(fundingValue(bySymbol, r.symbol, 1)) : r.value != null ? { out: r.value, in: r.held } : quotes[r.symbol];
-  // Mainnet: the hypothetical capital is the daily-close value of every selected part.
-  const closeValues = network === 'testnet' ? [] : parts.map(p => p && fundingValue(bySymbol, p.symbol, Number(fromUnits(p.quantity, 7))));
+  // Elsewhere an asset keeps the daily-close rate (a one-unit mainnet quote of ETH
+  // or BTC is far above the pools' depth); vault shares are at their value.
+  const rateOf = (r) => r.value != null ? { out: r.value, in: r.held } : network !== 'testnet' ? closeRate(fundingValue(bySymbol, r.symbol, 1)) : quotes[r.symbol];
+  // The simulation: the hypothetical capital is the daily-close value of every selected part.
+  const closeValues = net ? [] : parts.map(p => p && fundingValue(bySymbol, p.symbol, Number(fromUnits(p.quantity, 7))));
   const capital = closeValues.some(v => v == null) ? null : closeValues.reduce((sum, v) => sum + v, 0);
   const unsupported = allocationCoins.filter(c => c.allocationSupported === false);
-  const canBuild = !unsupported.length && balLoaded && !balError && partsValid && (network === 'testnet' ? !!account?.position || !needsPosition(sources, allocationCoins) : capital != null) && allocationCoins.length > 0 && Number(budget) > 0 && Number.isFinite(Number(budget)) && !building && reserveValid;
+  const canBuild = !unsupported.length && balLoaded && !balError && partsValid && (net ? !!account?.position || !needsPosition(sources, allocationCoins) : capital != null) && allocationCoins.length > 0 && Number(budget) > 0 && Number.isFinite(Number(budget)) && !building && reserveValid;
   const setSource = (symbol, source) => setSources(current => ({ ...current, [symbol]: source }));
   const digits = (e) => e.target.value.replace(/[^0-9.]/g, '');
   const toggle = (symbol) => setSources(current => {
@@ -385,7 +396,7 @@ function FundingPanel({ coins, allocationCoins, network = 'mainnet', testnet, so
                 : 'Reading balances from Horizon…'}
             </div>
           )}
-          {account?.accountError && <div className="data-note" role="alert" style={{ color: 'var(--bad)' }}>Could not read the testnet account ({account.accountError}).</div>}
+          {account?.accountError && <div className="data-note" role="alert" style={{ color: 'var(--bad)' }}>Could not read the {network} account ({account.accountError}).</div>}
           {account?.positionError && <div className="data-note" role="alert" style={{ color: 'var(--bad)' }}>Could not read the vault position ({account.positionError}).</div>}
           {rows.map(r => {
             const isSel = r.symbol in sources;
@@ -433,7 +444,7 @@ function FundingPanel({ coins, allocationCoins, network = 'mainnet', testnet, so
               {rate?.error && <div className="data-note" role="alert" style={{ color: 'var(--warn)' }}>{rate.error}</div>}
             </div>;
           })}
-          <div className="data-note">{network === 'testnet' ? "USDC value at testnet Soroswap spot rates (one-unit quotes) and the vault's share value, valued again when built." : 'USDC value at the daily close.'}</div>
+          <div className="data-note">{network === 'testnet' ? "USDC value at testnet Soroswap spot rates (one-unit quotes) and the vault's share value, valued again when built." : net ? "USDC value at the daily close, valued again at Soroswap Aggregator API quotes and the vault's share value when built." : 'USDC value at the daily close.'}</div>
         </div>
       </div>
 
@@ -449,6 +460,7 @@ function FundingPanel({ coins, allocationCoins, network = 'mainnet', testnet, so
           <div>{allocationCoins.length ? `Allocation products: ${allocationCoins.map(c => c.tk).join(', ')}.` : 'Select a product with an available allocation model.'}</div>
           {unsupported.length > 0 && <div>Allocation API update required for {unsupported.map(c => c.tk).join(', ')}.</div>}
           <div>{network === 'testnet' ? "Valued at testnet Soroswap spot rates (one-unit quotes) and the vault's share value when built, including reserves and buffers. Testnet builds use at most 100 USDC of the selected value; a larger selection is scaled down proportionally."
+            : net ? "Valued at Soroswap Aggregator API reference quotes and the vault's share value when built, including reserves and buffers."
             : capital == null ? 'A fresh source close and matching USDC/USD close are required.' : `Hypothetical capital: ${capital.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC, including reserves and buffers.`}</div>
           {error && <div role="alert" style={{ color: 'var(--bad)' }}>{error}</div>}
         </div>
@@ -477,6 +489,8 @@ function AllocStage({ allocation, coins, onReset, network, onExecuted }) {
   const ordered = Object.entries(allocation.positions || {}).filter(([, p]) => p.allocation_fraction > 0).sort((a, b) => b[1].allocation_fraction - a[1].allocation_fraction);
   const coinFor = (id) => coins.find(c => c.id === id.replace('_buffer', '').replace('_reserve', ''));
   const label = (id) => id === 'xlm_buffer' ? 'XLM fee buffer' : id.endsWith('_reserve') ? `${id.split('_')[0].toUpperCase()} reserve` : id === 'usdc' ? 'USDC buffer' : RESERVE_IDS.has(id) ? `${id.toUpperCase()} reserve` : id.toUpperCase();
+  // The execution panel is keyed by network, so its pending-transaction store never carries over to another network.
+  const net = executionNet(network);
   return <section className="alloc-stage fade-in">
     <div className="alloc-header"><div><div className="mono uc">Quant allocation preview</div><h3>Equal Risk-Contribution Portfolio</h3></div>
       <div className="ts">{allocation.model_version} · closes through {fmtCloseDate(allocation.market_data_as_of)}</div></div>
@@ -499,18 +513,13 @@ function AllocStage({ allocation, coins, onReset, network, onExecuted }) {
       <div><div className="lbl">Selected products · allocation</div><div className="val">{(productAllocation * 100).toFixed(2)}%</div></div>
       <div><div className="lbl">Model volatility · annual (1Y inputs)</div><div className="val">{allocation.allocated_sleeve_volatility == null ? '—' : `${(allocation.allocated_sleeve_volatility * 100).toFixed(2)}%`}</div></div>
     </div><button className="btn ghost" onClick={onReset}>← Revise basket</button></div>
-    <p className="data-note">{network === 'testnet' ? 'Model targets · units at the daily-close marks. The testnet execution below fills at Soroswap testnet pool prices and the testnet vault’s share price, so the units received differ.' : 'Simulated allocation · reference quantities, no funds moved.'} Product allocation and estimated volatility include every selected product, including the vault. The volatility estimate uses the current risk model’s one-year history and excludes reserves and buffers. The three-year historical metrics below include the entire portfolio.</p>
+    <p className="data-note">{network === 'testnet' ? 'Model targets · units at the daily-close marks. The testnet execution below fills at Soroswap testnet pool prices and the testnet vault’s share price, so the units received differ.' : net ? 'Model targets · units at the daily-close marks. The execution below fills at Soroswap Aggregator API quotes and the vault’s share price, so the units received differ.' : 'Simulated allocation · reference quantities, no funds moved.'} Product allocation and estimated volatility include every selected product, including the vault. The volatility estimate uses the current risk model’s one-year history and excludes reserves and buffers. The three-year historical metrics below include the entire portfolio.</p>
     {network === 'testnet' && allocation.capped && <p className="data-note">Capped: {usdcText(allocation.capped.from)} USDC selected, scaled to {usdcText(allocation.capped.to)} USDC ({(Number(TESTNET_CAPITAL_CAP) / Number(allocation.capped.from) * 100).toFixed(2)}% of each source).</p>}
     <AllocationSimulation allocation={allocation} />
-    {network === 'testnet' ? <TestnetExecution allocation={allocation} net={TESTNET} onFinished={onExecuted} /> : <>
+    {net ? <TestnetExecution key={network} allocation={allocation} net={net} onFinished={onExecuted} /> : <>
     <ExecutionSimulation allocation={allocation} usdcUsd={allocation.usdcUsd} vaultReason={simulatedShareReason(VAULTS.find(v => v.coin === 'etesia-tf'), network)} />
-    {VAULTS.filter(v => allocation.positions?.[v.coin]?.notional_usdc > 0).map(v => {
-      const leg = allocation.positions[v.coin].notional_usdc;
-      const deployment = v.networks[network];
-      return deployment
-        ? <p className="data-note" key={v.slug}>Only the {v.name} vault leg executes, on {deployment.label}: <a href={`${vaultHref(v, network)}?amount=${leg.toFixed(7)}`}>deposit its {leg.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC in the {network} vault →</a> The other legs stay quoted above and are not executed.</p>
-        : <p className="data-note" key={v.slug}>{network === 'mainnet' ? 'Mainnet' : 'Testnet'} vault not deployed yet: the {v.name} leg is not executed. <a href={vaultHref(v, network)}>{v.name} {network} vault page →</a></p>;
-    })}
+    {VAULTS.filter(v => allocation.positions?.[v.coin]?.notional_usdc > 0).map(v =>
+      <p className="data-note" key={v.slug}>{network === 'mainnet' ? 'Mainnet' : 'Testnet'} vault not deployed yet: the {v.name} leg is not executed. <a href={vaultHref(v, network)}>{v.name} {network} vault page →</a></p>)}
     </>}
     {allocation.binding_constraints.length > 0 && <p className="data-note">Model limits: {allocation.binding_constraints.map(c => c.replaceAll('_', ' ')).join(' · ')}</p>}
     {emptyReserveNote(allocation) && <p className="data-note">{emptyReserveNote(allocation)}</p>}
@@ -524,8 +533,8 @@ export default function PortfolioBuilder() {
   const [basket, setBasket] = useState([]);
   // Selected sources: holding symbol -> a preset percent or a typed amount (sourceParts).
   const [sources, setSources] = useState({});
-  // Testnet: the connected owner's account and vault position, or the error reading them.
-  const [testnet, setTestnet] = useState(null);
+  // On an execution network: the connected owner's account and vault position, or the error reading them.
+  const [onchain, setOnchain] = useState(null);
   const [phase, setPhase] = useState('connect');
   const [allocation, setAllocation] = useState(null);
   const [coins, setCoins] = useState([]);
@@ -542,10 +551,13 @@ export default function PortfolioBuilder() {
   // Mainnet | Testnet mode, kept in the URL (?network=testnet) so links share it.
   const [network, setNetwork] = useState(() => builderNetwork(window.location.search));
   const budget = budgetChoice ?? defaultBudget(network);
-  // Products and reserves without a testnet market leave the selection in testnet mode.
+  const net = executionNet(network);
+  // Products and reserves without a market on the execution network leave the
+  // selection, and an allocation built on the other network is dropped at once.
   const selectNetwork = (next) => {
     setNetwork(next);
     setBudget(null);
+    setAllocation(null);
     setBasket(current => current.filter(tk => { const coin = coins.find(c => c.tk === tk); return !coin || selectableOn(next, coin.id); }));
     setCashReserves(current => current.filter(id => selectableOn(next, id)));
     window.history.replaceState(null, '', builderHref(next));
@@ -566,14 +578,15 @@ export default function PortfolioBuilder() {
   const balError = useBalanceStore(s => s.address === address ? s.error : null);
   const basketKey = [...basket].sort().join(',');
   const reserveKey = [...cashReserves].sort().join(',');
-  const reserveValid = cashReserves.length > 0 && cashReserves.every(id => supportedReserves.includes(id) && coins.some(c => c.id === id));
+  const reserveValid = cashReserves.length > 0 && cashReserves.every(id => supportedReserves.includes(id) && coins.some(c => c.id === id) && selectableOn(network, id));
   const candidateCorr = correlations.key === basketKey ? correlations.values : {};
   const correlationLoading = basket.length > 0 && correlations.key !== basketKey;
   const products = coins.filter(c => !RESERVE_IDS.has(c.id));
   const allocationCoins = products.filter(c => basket.includes(c.tk));
 
-  // The kit signs on the active mode's network: mainnet never signs, testnet executes allocations.
-  useEffect(() => { initWalletKit(network === 'testnet' ? TESTNET : MAINNET); }, [network]);
+  // The kit signs on the active mode's network: a mode with an execution network executes
+  // allocations, one without (mainnet with no deployment) never signs.
+  useEffect(() => { initWalletKit(executionNet(network) ?? MAINNET); }, [network]);
   useEffect(() => {
     if (connected && phase === 'connect') setPhase('select');
   }, [connected, phase]);
@@ -653,28 +666,28 @@ export default function PortfolioBuilder() {
     return () => buildRequest.current?.abort();
   }, [address, basketKey, sources, budget, reserveKey, network]);
 
-  // The owner's holdings on the active network: Horizon balances and, on
-  // testnet, the account (for the XLM keep-back) and the vault position, read
+  // The owner's holdings on the active network: Horizon balances and, on an
+  // execution network, the account (for the XLM keep-back) and the vault position, read
   // separately so a failed vault read leaves the account (and builds that do
   // not involve the vault) usable. Nothing is written once cancelled.
   const loadHoldings = async (owner, cancelled) => {
     setBalances(s => { s.loading = true; });
     try {
-      const byTk = await fetchHoldings(owner, network === 'testnet' ? TESTNET : undefined);
+      const byTk = await fetchHoldings(owner, net ?? undefined);
       if (cancelled()) return;
       setBalances(s => { s.byTk = byTk; s.loading = false; s.error = null; s.lastUpdated = Date.now(); });
     } catch (error) {
       if (!cancelled()) setBalances(s => { s.loading = false; s.error = error.message; });
     }
-    if (network !== 'testnet') return;
-    const client = vaultClient(TESTNET);
+    if (!net) return;
+    const client = vaultClient(net);
     const [account, position] = await Promise.allSettled([client.readUsdcLine(owner), client.readPosition(owner)]);
     if (cancelled()) return;
     const failure = (read) => read.status === 'rejected' ? client.vaultError(read.reason) : null;
-    setTestnet({ owner, account: account.value, position: position.value, accountError: failure(account), positionError: failure(position) });
+    setOnchain({ owner, account: account.value, position: position.value, accountError: failure(account), positionError: failure(position) });
   };
 
-  // After a finished testnet run, read the holdings again.
+  // After a finished run, read the holdings again.
   useEffect(() => {
     if (phase !== 'executed' || !address) return;
     let cancelled = false;
@@ -685,7 +698,7 @@ export default function PortfolioBuilder() {
   // Keep account ownership checks: a late result must never cross wallets.
   useEffect(() => {
     setBalances(s => { s.address = address; s.byTk = {}; s.loading = false; s.error = null; s.lastUpdated = null; });
-    setSources({}); setTestnet(null); setAllocation(null); setPhase(address ? 'select' : 'connect');
+    setSources({}); setOnchain(null); setAllocation(null); setPhase(address ? 'select' : 'connect');
     if (!address) return;
     let cancelled = false;
     const load = () => loadHoldings(address, () => cancelled);
@@ -708,20 +721,21 @@ export default function PortfolioBuilder() {
     return (b.mcap ?? -1) - (a.mcap ?? -1);
   });
 
-  // Mainnet values each selected part at the daily close; testnet at testnet
-  // execution prices (valueSources), so its build waits for the quotes. A
+  // The simulation values each selected part at the daily close; an execution
+  // network at its execution prices (valueSources), so the build waits for the quotes. A
   // testnet selection worth more than TESTNET_CAPITAL_CAP is scaled down: every
   // source's percent and quantity by cap/value, then valued again (capped).
+  // Mainnet has no cap: the price-impact limit guards its swaps.
   const onBuild = async () => {
     if (allocationCoins.some(c => c.allocationSupported === false)) {
       setBuildError('The allocation API needs an update for this selection.');
       return;
     }
-    const onTestnet = network === 'testnet', account = testnet?.owner === address ? testnet : null;
+    const onTestnet = network === 'testnet', account = onchain?.owner === address ? onchain : null;
     const entries = sourceParts(holdingRows(network, coins, balByTk, account), sources), parts = entries.map(e => e.part);
     if (entries.some(e => e.error)) return;
-    const closeValues = onTestnet ? [] : parts.map(p => fundingValue(bySymbol, p.symbol, Number(fromUnits(p.quantity, 7))));
-    if (!reserveValid || !parts.length || closeValues.some(v => !v || !Number.isFinite(v)) || (onTestnet && !account?.position && needsPosition(sources, allocationCoins)) || !allocationCoins.length || !balLoaded || balError) return;
+    const closeValues = net ? [] : parts.map(p => fundingValue(bySymbol, p.symbol, Number(fromUnits(p.quantity, 7))));
+    if (!reserveValid || !parts.length || closeValues.some(v => !v || !Number.isFinite(v)) || (net && !account?.position && needsPosition(sources, allocationCoins)) || !allocationCoins.length || !balLoaded || balError) return;
     buildRequest.current?.abort();
     const controller = new AbortController();
     buildRequest.current = controller;
@@ -729,17 +743,17 @@ export default function PortfolioBuilder() {
     try {
       const valued = (v) => Object.values(v).reduce((sum, x) => sum + x.value, BigInt(0));
       let sourced = parts, capped = null;
-      let valuation = onTestnet ? await valueSources(vaultClient(TESTNET), parts, account.position)
+      let valuation = net ? await valueSources(vaultClient(net), parts, account?.position)
         : Object.fromEntries(parts.map((p, i) => { const value = BigInt(Math.floor(closeValues[i] * 1e7)); return [p.symbol, { quantity: p.quantity, value, minOut: value }]; }));
       if (controller.signal.aborted) return;
       if (onTestnet && valued(valuation) > TESTNET_CAPITAL_CAP) {
         const from = valued(valuation), factor = Number(TESTNET_CAPITAL_CAP) / Number(from);
         sourced = parts.map(p => ({ ...p, percent: p.percent * factor, quantity: p.quantity * TESTNET_CAPITAL_CAP / from })).filter(p => p.quantity > BigInt(0));
-        valuation = await valueSources(vaultClient(TESTNET), sourced, account.position);
+        valuation = await valueSources(vaultClient(TESTNET), sourced, account?.position);
         if (controller.signal.aborted) return;
         capped = { from, to: valued(valuation) };
       }
-      const capital = onTestnet ? Number(fromUnits(valued(valuation), 7)) : closeValues.reduce((sum, v) => sum + v, 0);
+      const capital = net ? Number(fromUnits(valued(valuation), 7)) : closeValues.reduce((sum, v) => sum + v, 0);
       const result = await quantRequest('builder/targets', { assets: allocationCoins.map(c => c.id), portfolio_value_usdc: capital, annual_volatility_budget: Number(budget) / 100, ...(reserveKey === 'ustry' ? {} : { cash_reserves: cashReserves }) }, controller.signal);
       if (controller.signal.aborted) return;
       if (result.status !== 'valid' || !result.positions) {
@@ -757,8 +771,9 @@ export default function PortfolioBuilder() {
   return <div id="root">
     <div className="data-banner">{network === 'testnet'
       ? 'Testnet mode · market data from mainnet daily closes · balances, quotes and execution on Stellar testnet, test funds only'
+      : net ? 'Beta · Quant market data and allocation · Vault returns are simulated · balances, quotes and execution on Stellar mainnet, wallet-signed'
       : 'Beta · Quant market data and allocation · Vault returns and execution are simulated'}</div>
-    {network === 'testnet' && networkError && <p role="alert" className="data-banner" style={{ color: 'var(--bad)' }}>{networkError} Switch networks in the wallet, then return to this tab to re-check.</p>}
+    {net && networkError && <p role="alert" className="data-banner" style={{ color: 'var(--bad)' }}>{networkError} Switch networks in the wallet, then return to this tab to re-check.</p>}
     <Masthead network={network} onNetwork={selectNetwork} wallet={wallet} onDisconnect={() => { buildRequest.current?.abort(); disconnectWallet(); setBasket([]); setSources({}); setAllocation(null); setPhase('connect'); }} />
     <Ticker coins={products} network={network} />
     {phase === 'connect' && <ConnectScreen network={network} onConnect={kind => connectWallet(kind).catch(() => {})} connecting={connecting} error={connectError} />}
@@ -767,11 +782,11 @@ export default function PortfolioBuilder() {
       <div className="data-toolbar"><span role="status">{loading ? 'Loading quant market data…' : catalogError ? `Market data unavailable: ${catalogError}` : `${products.length} products from the quant universe · daily reference data`}</span><button className="btn ghost" disabled={loading} onClick={() => setRefresh(v => v + 1)}>Refresh data</button></div>
       <div className="two-col"><div className="coin-grid">{sortedCoins.map(c => <CoinCard key={c.tk} coin={c} network={network} selected={basket.includes(c.tk)} correlation={candidateCorr[c.tk]} correlationLoading={correlationLoading} hasBasket={basket.length > 0} onToggle={() => selectableOn(network, c.id) && setBasket(current => current.includes(c.tk) ? current.filter(t => t !== c.tk) : [...current, c.tk])} maxMcap={maxMcap} />)}</div><Sidecar basket={basket} coins={coins} network={network} analytics={basketAnalytics.key === basketKey ? basketAnalytics.value : null} analyticsLoading={basket.length > 0 && basketAnalytics.key !== basketKey} removeFromBasket={tk => setBasket(current => current.filter(t => t !== tk))} /></div>
       {wallet && <>
-        <div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">03</span><h2>Funding — your holdings as sources</h2><span className="meta">{network === 'testnet' ? 'Testnet holdings · rebalanced below' : 'Hypothetical allocation'}</span></div>
-        <FundingPanel coins={coins} allocationCoins={allocationCoins} network={network} testnet={testnet} sources={sources} setSources={setSources} onBuild={onBuild} building={building} error={buildError} budget={budget} setBudget={setBudget} reserveValid={reserveValid} reserveSelector={<CashReservePanel network={network} selected={cashReserves} onChange={setCashReserves} supported={supportedReserves} coins={coins} />} />
+        <div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">03</span><h2>Funding — your holdings as sources</h2><span className="meta">{network === 'testnet' ? 'Testnet holdings · rebalanced below' : net ? 'Mainnet holdings · rebalanced below' : 'Hypothetical allocation'}</span></div>
+        <FundingPanel coins={coins} allocationCoins={allocationCoins} network={network} onchain={onchain} sources={sources} setSources={setSources} onBuild={onBuild} building={building} error={buildError} budget={budget} setBudget={setBudget} reserveValid={reserveValid} reserveSelector={<CashReservePanel network={network} selected={cashReserves} onChange={setCashReserves} supported={supportedReserves} coins={coins} />} />
       </>}
     </div>
-    {(phase === 'allocated' || phase === 'executed') && allocation?.owner === address && <><div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">05</span><h2>Allocation — model targets</h2><span className="meta">{network === 'testnet' ? 'Executed on Stellar testnet · wallet-signed' : 'Simulation only'}</span></div><AllocStage allocation={allocation} coins={coins} network={network} onReset={() => { setAllocation(null); setPhase('select'); }} onExecuted={() => setPhase(current => current === 'allocated' ? 'executed' : current)} /></>}
-    <footer className="data-footer"><span>ETESIA RESEARCH</span><span>{network === 'testnet' ? 'Testnet wallet balances · daily quant analytics · allocation executed as wallet-signed Stellar testnet transactions, test funds only' : 'Live wallet balances · daily quant analytics · simulated vault returns · allocation preview, no funds moved'}</span></footer>
+    {(phase === 'allocated' || phase === 'executed') && allocation?.owner === address && <><div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">05</span><h2>Allocation — model targets</h2><span className="meta">{network === 'testnet' ? 'Executed on Stellar testnet · wallet-signed' : net ? 'Executed on Stellar mainnet · wallet-signed' : 'Simulation only'}</span></div><AllocStage allocation={allocation} coins={coins} network={network} onReset={() => { setAllocation(null); setPhase('select'); }} onExecuted={() => setPhase(current => current === 'allocated' ? 'executed' : current)} /></>}
+    <footer className="data-footer"><span>ETESIA RESEARCH</span><span>{network === 'testnet' ? 'Testnet wallet balances · daily quant analytics · allocation executed as wallet-signed Stellar testnet transactions, test funds only' : net ? 'Live wallet balances · daily quant analytics · simulated vault returns · allocation executed as wallet-signed Stellar mainnet transactions' : 'Live wallet balances · daily quant analytics · simulated vault returns · allocation preview, no funds moved'}</span></footer>
   </div>;
 }

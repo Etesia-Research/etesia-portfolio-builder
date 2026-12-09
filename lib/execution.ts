@@ -269,8 +269,8 @@ type Position = { shares: bigint; maxWithdraw: bigint; paused: boolean };
 // sold asset held, an unpaused vault with the shares and max withdraw its
 // legs take, and enough USDC for the buys beyond the sells' minimums.
 // Returns the first problem, or null.
-export function testnetCheck(legs: Leg[], account: Account, position?: Position | null): string | null {
-  if (!account.funded) return "This account is not funded on testnet yet. Fund it with testnet XLM (Friendbot) first.";
+export function testnetCheck(legs: Leg[], account: Account, position?: Position | null, network: VaultNetworkConfig["soroswap"]["network"] = "testnet"): string | null {
+  if (!account.funded) return network === "testnet" ? "This account is not funded on testnet yet. Fund it with testnet XLM (Friendbot) first." : `This account is not funded on ${network} yet. Fund it with XLM first.`;
   if (!account.trustline) return "Add the USDC trustline on the vault page first: every leg settles in USDC.";
   const keep = runKeep(legs, account);
   const sold = legs.find((l) => l.kind === "sell" && l.symbol === "XLM")?.amountIn ?? BigInt(0);

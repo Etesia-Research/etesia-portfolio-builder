@@ -7,9 +7,10 @@ import { TOLERANCE, impactLimit, liquiditySwaps, priceImpactBps, referenceIn, ru
 import { quantRequest } from "@/lib/quant";
 import SharesInWallet from "@/components/SharesInWallet";
 
-// Testnet execution of a Builder allocation: the rebalance of the selected
-// sources to the allocation's targets, where every leg is a real Stellar testnet
-// transaction signed by the wallet, one per leg, in the order of testnetLegs.
+// Execution of a Builder allocation on its network (testnet, or mainnet once
+// deployed): the rebalance of the selected sources to the allocation's targets,
+// where every leg is a real Stellar transaction on that network signed by the
+// wallet, one per leg, in the order of testnetLegs.
 // A receipt comes only from a SUCCESS getTransaction. A leg whose signed
 // envelope could still be included is never signed again: its hash is kept in
 // localStorage until it resolves, and an unresolved one blocks every new run.
@@ -22,20 +23,21 @@ const DONE = new Set(["confirmed", "skipped", "untracked"]);
 const MAY_HAVE_EXECUTED = new Set(["SUCCESS", "OUTSIDE_HISTORY"]);
 const STAND_IN = " · USTRY stand-in on testnet";
 
-// Pending signed envelopes by owner; null when browser storage is unavailable.
-export function pendingStore(getStorage = () => window.localStorage) {
+// Pending signed envelopes by owner under one network's key (an address is the
+// same on every network); null when browser storage is unavailable.
+export function pendingStore(getStorage = () => window.localStorage, key = STORE_KEY) {
   let storage;
   try {
     storage = getStorage();
-    storage.getItem(STORE_KEY);
+    storage.getItem(key);
   } catch {
     return null;
   }
   const all = () => {
-    try { return JSON.parse(storage.getItem(STORE_KEY) || "{}"); } catch { return {}; }
+    try { return JSON.parse(storage.getItem(key) || "{}"); } catch { return {}; }
   };
   const save = (owner, records) => {
-    try { storage.setItem(STORE_KEY, JSON.stringify({ ...all(), [owner]: records })); } catch { /* reported by the banner when storage is unavailable */ }
+    try { storage.setItem(key, JSON.stringify({ ...all(), [owner]: records })); } catch { /* reported by the banner when storage is unavailable */ }
   };
   return {
     list: (owner) => all()[owner] ?? [],
@@ -194,7 +196,7 @@ export async function prepareRun(client, allocation, net, store) {
   const { legs, kept, rows, capital } = testnetLegs(allocation, net, sold);
   const position = legs.some((leg) => VAULT_LEGS.has(leg.kind)) ? await client.readPosition(owner) : null;
   const quotes = { ...await quoteLegs(client, legs.filter((leg) => leg.kind !== "sell")), ...sells };
-  return { plan: { legs, kept, rows, capital, quotes, check: testnetCheck(legs, account, position), xlmKept: runKeep(legs, account), liquidity }, open, earlier };
+  return { plan: { legs, kept, rows, capital, quotes, check: testnetCheck(legs, account, position, net.soroswap.network), xlmKept: runKeep(legs, account), liquidity }, open, earlier };
 }
 
 async function executeLeg(client, owner, leg, account, onSigned) {
@@ -239,7 +241,7 @@ export async function runLegs({ client, owner, generatedAt, legs, states, store,
   if (steep) throw new Error(steep);
   const remaining = pending.filter((leg) => !((leg.kind === "swap" || leg.kind === "trustline") && unquoted.has(leg.symbol)));
   const position = remaining.some((leg) => VAULT_LEGS.has(leg.kind)) ? await client.readPosition(owner) : null;
-  const problem = testnetCheck(remaining, account, position);
+  const problem = testnetCheck(remaining, account, position, client.net.soroswap.network);
   if (problem) throw new Error(problem);
   for (const leg of remaining) {
     if (!active()) return false;
@@ -330,7 +332,7 @@ function tradeText(row, net) {
 }
 
 // Presentational: the rebalance table, the leg table, blocks, actions and receipts.
-export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepError, runError, running, storageOk, networkError, wrongAccount, limitBps, onLimit, onRun, onCheck, onCheckOpen, onAcknowledge }) {
+export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepError, runError, running, storageOk, networkError, wrongAccount, limitBps, limitText, onLimit, onRun, onCheck, onCheckOpen, onAcknowledge }) {
   const testnet = net.soroswap.network === "testnet";
   const { impactLimitBps, impactLimitMaxBps } = net.soroswap;
   const limit = impactLimit(net, limitBps);
@@ -375,7 +377,7 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
         </div>)}
       </div>
       {plan.check && <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>{plan.check}</p>}
-      {impactLimitMaxBps > impactLimitBps && <p className="data-note"><label>Price-impact limit (%) <input type="number" step="0.1" min="0.01" max={impactLimitMaxBps / 100} value={limit / 100} disabled={running} onChange={(e) => onLimit(e.target.valueAsNumber * 100)} /></label> A swap whose price impact is above this limit is not signed. Default {impactLimitBps / 100}%, at most {impactLimitMaxBps / 100}%.</p>}
+      {impactLimitMaxBps > impactLimitBps && <p className="data-note"><label>Price-impact limit (%) <input type="number" step="0.1" min="0.01" max={impactLimitMaxBps / 100} value={limitText} disabled={running} onChange={(e) => onLimit(e.target.value)} /></label> This run's limit is {limit / 100}%. A swap whose price impact is above it is not signed. Default {impactLimitBps / 100}%, at most {impactLimitMaxBps / 100}%.</p>}
       {impact && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{impact}</p>}
       <div className="execution-quote-list">{plan.legs.map((leg, index) => {
         const quote = plan.quotes[leg.key], state = states[leg.key];
@@ -414,7 +416,7 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
 
 export default function TestnetExecution({ allocation, net, onFinished }) {
   const client = useMemo(() => vaultClient(net), [net]);
-  const [store] = useState(() => pendingStore());
+  const [store] = useState(() => pendingStore(undefined, net.soroswap.network === "testnet" ? STORE_KEY : `${STORE_KEY}.${net.soroswap.network}`));
   const address = useStellarWalletStore((s) => s.address);
   const networkError = useStellarWalletStore((s) => s.networkError);
   const [plan, setPlan] = useState(null);
@@ -424,8 +426,10 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
   const [prepError, setPrepError] = useState(null);
   const [runError, setRunError] = useState(null);
   const [running, setRunning] = useState(false);
-  // The run's price-impact limit in bps (impactLimit holds it under the network's ceiling).
-  const [limitBps, setLimitBps] = useState(net.soroswap.impactLimitBps);
+  // The price-impact limit field as typed, in %; the run's limit is impactLimit
+  // of it in bps (held under the network's ceiling), the default while it is empty.
+  const [limitText, setLimitText] = useState(String(net.soroswap.impactLimitBps / 100));
+  const limitBps = limitText === "" ? undefined : Number(limitText) * 100;
   // The allocation this panel shows, or null once it unmounts: a run stops when it changes.
   const live = useRef(null);
   const owner = allocation.owner;
@@ -482,5 +486,5 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
   };
 
   return <ExecutionPanel net={net} owner={owner} plan={plan} states={states} open={open} earlier={earlier} prepError={prepError} runError={runError} running={running}
-    storageOk={!!store} networkError={networkError} wrongAccount={address !== owner} limitBps={limitBps} onLimit={setLimitBps} onRun={onRun} onCheck={onCheck} onCheckOpen={onCheckOpen} onAcknowledge={onAcknowledge} />;
+    storageOk={!!store} networkError={networkError} wrongAccount={address !== owner} limitBps={limitBps} limitText={limitText} onLimit={setLimitText} onRun={onRun} onCheck={onCheck} onCheckOpen={onCheckOpen} onAcknowledge={onAcknowledge} />;
 }

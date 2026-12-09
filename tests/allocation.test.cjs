@@ -1,5 +1,5 @@
 // D5 allocation on testnet: selectable products, the leg run (order, failures,
-// unknown outcomes, the pending-hash guard) and its receipts; mainnet stays simulated.
+// unknown outcomes, the pending-hash guard) and its receipts; mainnet stays simulated until it has a deployment.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -38,6 +38,8 @@ const fixtureManifest = JSON.parse(JSON.stringify(require(path.join(root, "data/
 const MAINNET_NET = network.vaultNetwork({ ...fixtureManifest, passphrase: network.MAINNET.passphrase, network_epoch: "mainnet-fixture" },
   { ...network.MAINNET, wallets: ["Freighter", "xBull"], rpcUrl: "https://rpc.mainnet.example", explorerUrl: "https://stellar.expert/explorer/public", faucetUrl: null, indexer: "vaults/mainnet-fixture", soroswap: network.OWN_MAINNET.soroswap },
   { xlm: "XLM", ...network.OWN_MAINNET.markets }, network.OWN_MAINNET.assets);
+// The registry once Etesia-TF is deployed on mainnet (configuration only), with MAINNET_NET as that deployment.
+const LIVE = { ...vaults, VAULTS: vaults.VAULTS.map(v => ({ ...v, networks: { ...v.networks, mainnet: MAINNET_NET } })) };
 
 function nodes(node) {
   if (node == null || typeof node === "boolean") return [];
@@ -48,7 +50,7 @@ const text = (node) => nodes(node).filter((part) => typeof part === "string" || 
 
 // ---------- Builder: selectable products ----------
 
-function builder(state = [], calls = { init: [] }) {
+function builder(state = [], calls = { init: [] }, registry = vaults) {
   const store = { address: "GOWNER", connected: true, byTk: {}, lastUpdated: 1, error: null, networkError: null, set: () => {} };
   const values = [];
   const effects = [];
@@ -67,7 +69,8 @@ function builder(state = [], calls = { init: [] }) {
     "@/stores/useBalanceStore": (sel) => sel(store),
     "@/stores/usePriceStore": (sel) => sel({ bySymbol: {}, set: () => {} }),
     "@/components/stellar/walletKit": { initWalletKit: (config) => calls.init.push(config), connectWallet() {}, disconnectWallet() {} },
-    "@/lib/network": network, "@/lib/vaults": vaults, "@/lib/execution": execution, "@/lib/vault": vaultLib,
+    "@/lib/network": network, "@/lib/vaults": registry, "@/lib/vault": vaultLib,
+    "@/lib/execution": registry === vaults ? execution : load("lib/execution.ts", { "@/lib/network": network, "@/lib/vaults": registry, "@/lib/assets": assets, "@/lib/quant": {} }),
     "@/lib/prices": { referenceValue: () => null, fundingValue: () => null },
     "@/lib/quant": { fetchUniverse: () => new Promise(() => {}), quantRequest: () => new Promise(() => {}) },
     "@/lib/balances": { fetchHoldings: () => new Promise(() => {}) },
@@ -173,7 +176,7 @@ test("once every testnet leg is executed, sections 02–04 unlock, input changes
   invalidate(h);
   assert.deepEqual([h.values[3], h.values[4]], ["select", null]);
   // The account and network effect clears an executed allocation too.
-  after.effects.find(fn => fn.toString().includes("setTestnet(null)"))()(); // run, then clean up its refresh interval
+  after.effects.find(fn => fn.toString().includes("setOnchain(null)"))()(); // run, then clean up its refresh interval
   assert.deepEqual([after.values[3], after.values[4]], ["select", null]);
 });
 
@@ -752,6 +755,71 @@ test("the Builder initialises the wallet kit on the active mode's network", () =
   }
 });
 
+test("with a mainnet deployment, mainnet mode executes on it: the wallet kit, the execution panel in place of the simulation and the page texts", () => {
+  const calls = { init: [] };
+  const state = [];
+  state[3] = "allocated"; state[4] = ALLOCATED; state[5] = PRODUCTS; state[16] = "mainnet";
+  const h = builder(state, calls, LIVE);
+  const page = text(h.render());
+  h.effects.find(fn => fn.toString().includes("initWalletKit"))();
+  assert.deepEqual(calls.init, [MAINNET_NET]);
+  const stage = h.AllocStage({ network: "mainnet", allocation: ALLOCATED, coins: [], onReset() {} });
+  const panels = nodes(stage).filter(n => n.type === h.TestnetExecution);
+  assert.deepEqual(panels.map(n => [n.props.net, n.props.allocation, n.key]), [[MAINNET_NET, ALLOCATED, "mainnet"]]);
+  assert.ok(!nodes(stage).some(n => n.type === h.ExecutionSimulation));
+  assert.ok(text(stage).includes("Model targets · units at the daily-close marks. The execution below fills at Soroswap Aggregator API quotes and the vault’s share price, so the units received differ."));
+  assert.ok(!/Simulated|not executed|testnet/i.test(text(stage)), text(stage));
+  for (const line of ["Beta · Quant market data and allocation · Vault returns are simulated · balances, quotes and execution on Stellar mainnet, wallet-signed", "Mainnet holdings · rebalanced below",
+    "Executed on Stellar mainnet · wallet-signed", "Live wallet balances · daily quant analytics · simulated vault returns · allocation executed as wallet-signed Stellar mainnet transactions"])
+    assert.ok(page.includes(line), line);
+  assert.ok(!/Simulated|Simulation only|testnet|Hypothetical|no funds moved/.test(page), page);
+  const connect = h.ConnectScreen({ network: "mainnet", onConnect() {}, connecting: false, error: null });
+  assert.ok(text(connect).includes("compare the mainnet vault, and execute allocations from your wallet balances as wallet-signed mainnet transactions."));
+  assert.ok(text(connect).includes("Network · Stellar Mainnet  ·  Execution · Wallet-signed mainnet transactions"));
+  assert.ok(!/simulat|preview|testnet/i.test(text(connect)), text(connect));
+  assert.deepEqual(nodes(connect).filter(n => n.type === "button").map(n => n.key), MAINNET_NET.wallets);
+});
+
+test("with a mainnet deployment, products with a mainnet market, USDC and the vault are selectable; a product without one is listed, disabled, with the reason", () => {
+  const h = builder([], undefined, LIVE);
+  const coins = [...PRODUCTS, ...["usdc", "eurc"].map(id => ({ ...PRODUCTS[0], id, tk: id.toUpperCase(), name: id }))];
+  for (const coin of coins) {
+    const tree = card(h, coin, "mainnet");
+    const selectable = coin.id !== "aqua";
+    assert.equal(button(tree).props.disabled, !selectable, coin.tk);
+    assert.equal(text(tree).includes(`Not selectable on mainnet · no Soroswap mainnet market for ${coin.tk}`), !selectable, coin.tk);
+    assert.ok(!/testnet/i.test(text(tree)), coin.tk);
+  }
+  const reserves = h.CashReservePanel({ network: "mainnet", selected: [], onChange() {}, supported: ["usdc", "eurc", "ustry"], coins: ["usdc", "eurc", "ustry"].map(id => ({ id, tk: id.toUpperCase() })) });
+  assert.deepEqual(nodes(reserves).filter(n => n.type === "input").map(n => n.props.disabled), [false, false, true]);
+  assert.ok(text(reserves).includes("Not selectable on mainnet · no Soroswap mainnet market for USTRY") && !/stand-in|testnet/.test(text(reserves)));
+  // AQUA stays in the universe list, and its card ignores clicks.
+  const state = [];
+  state[5] = PRODUCTS; state[16] = "mainnet";
+  const page = builder(state, undefined, LIVE);
+  const aqua = nodes(page.render()).find(n => n.props?.coin?.id === "aqua");
+  assert.ok(aqua);
+  aqua.props.onToggle();
+  assert.deepEqual(page.values[0], []);
+});
+
+test("with a mainnet deployment, a reserve without a mainnet market blocks the build, and switching networks drops the allocation at once", () => {
+  const coins = [...PRODUCTS, ...["usdc", "eurc", "ustry"].map(id => ({ ...PRODUCTS[0], id, tk: id.toUpperCase(), name: id }))];
+  const reserveValid = (reserves, registry) => {
+    const state = [];
+    state[5] = coins; state[13] = reserves; state[14] = ["usdc", "eurc", "ustry"]; state[16] = "mainnet";
+    return nodes(builder(state, undefined, registry).render()).find(n => n.props && "reserveValid" in n.props).props.reserveValid;
+  };
+  // The fixture deployment has no USTRY market: the default reserve cannot be bought there.
+  assert.deepEqual([reserveValid(["ustry"], LIVE), reserveValid(["eurc"], LIVE), reserveValid(["ustry"], vaults)], [false, true, true]);
+  // An allocation never reaches the other network's execution panel.
+  const state = [];
+  state[3] = "allocated"; state[4] = ALLOCATED; state[5] = coins; state[16] = "mainnet";
+  const h = builder(state, undefined, LIVE);
+  nodes(h.render()).find(n => n.props?.onNetwork).props.onNetwork("testnet");
+  assert.deepEqual([h.values[16], h.values[4]], ["testnet", null]);
+});
+
 test("once the vault deposit leg is confirmed, the panel shows how to add the share token to a wallet", () => {
   const plan = planFor();
   const deposit = plan.legs.find((leg) => leg.kind === "vault");
@@ -856,9 +924,9 @@ test("on a mainnet network prepareRun asks for no liquidity top-up; a buy with n
 test("on a mainnet network the panel offers the price-impact limit, names the aggregator and venues, shows each swap's expected output, minimum and price impact, and says nothing of testnet", async () => {
   const c = client({ net: MAINNET_NET, quote: sellQuote({ BTC: 216n, ETH: 150n }), account: HOLDER });
   const { plan } = await panel.prepareRun(c, SELLS, MAINNET_NET, null);
-  const html = render({ net: MAINNET_NET, plan, states: {}, limitBps: 100 });
+  const html = render({ net: MAINNET_NET, plan, states: {}, limitBps: 100, limitText: "1" });
   assert.ok(html.includes(`Execution — Stellar mainnet transactions signed by your wallet</h4>`));
-  assert.ok(html.includes(`<label>Price-impact limit (%) <input type="number" step="0.1" min="0.01" max="5" value="1"/></label> A swap whose price impact is above this limit is not signed. Default 1%, at most 5%.`), html);
+  assert.ok(html.includes(`<label>Price-impact limit (%) <input type="number" step="0.1" min="0.01" max="5" value="1"/></label> This run&#x27;s limit is 1%. A swap whose price impact is above it is not signed. Default 1%, at most 5%.`), html);
   assert.ok(html.includes(`over soroswap, aqua, sushi, comet and invokes swap_exact_in on the aggregator ${MAINNET_NET.soroswap.aggregator}`));
   assert.ok(html.includes("The aggregator&#x27;s fee is taken from the input and is inside the quoted output") && html.includes("reference quote worth about 10 USDC"));
   assert.ok(html.includes(`Contract ${MAINNET_NET.soroswap.aggregator} · Soroswap Aggregator API quote`));
@@ -868,11 +936,11 @@ test("on a mainnet network the panel offers the price-impact limit, names the ag
   assert.ok(runButton(html)[1] && html.includes("price impact 2.16% is above the 1% price-impact limit"));
   const raised = render({ net: MAINNET_NET, plan, states: {}, limitBps: 300 });
   assert.ok(!runButton(raised)[1] && !raised.includes("% price-impact limit."), raised);
-  // The control reports the limit asked, in bps.
+  // The control reports the text typed, including an empty field.
   const asked = [];
-  const tree = panel.ExecutionPanel({ net: MAINNET_NET, owner: OWNER, plan, states: {}, open: [], earlier: [], storageOk: true, running: false, networkError: null, wrongAccount: false, limitBps: 100, onLimit: (bps) => asked.push(bps) });
-  nodes(tree).find((n) => n.type === "input").props.onChange({ target: { valueAsNumber: 3 } });
-  assert.deepEqual(asked, [300]);
+  const tree = panel.ExecutionPanel({ net: MAINNET_NET, owner: OWNER, plan, states: {}, open: [], earlier: [], storageOk: true, running: false, networkError: null, wrongAccount: false, limitBps: 100, limitText: "1", onLimit: (text) => asked.push(text) });
+  for (const value of ["3", ""]) nodes(tree).find((n) => n.type === "input").props.onChange({ target: { value } });
+  assert.deepEqual(asked, ["3", ""]);
   // On testnet the limit is fixed: no control.
   assert.ok(!render({ plan: planFor(), states: {} }).includes("Price-impact limit"));
 });
@@ -887,4 +955,72 @@ test("on a mainnet network a source is valued at a reference quote worth about 1
   const small = client({ net: MAINNET_NET, quote: sellQuote({ BTC: 216n, ETH: 150n }) });
   await panel.valueSources(small, [{ symbol: "BTC", percent: 1, quantity: 1000n }], null);
   assert.deepEqual(small.quoted, [[1000n, "BTC", "USDC"]]);
+});
+
+test("an unfunded account is told to fund it on the network the run executes on", async () => {
+  const unfunded = { ...ACCOUNT, funded: false };
+  const TESTNET_TEXT = "This account is not funded on testnet yet. Fund it with testnet XLM (Friendbot) first.", MAINNET_TEXT = "This account is not funded on mainnet yet. Fund it with XLM first.";
+  const { legs } = execution.testnetLegs(ALLOCATION, TESTNET);
+  assert.deepEqual([execution.testnetCheck(legs, unfunded), execution.testnetCheck(legs, unfunded, null, "testnet"), execution.testnetCheck(legs, unfunded, null, "mainnet")], [TESTNET_TEXT, TESTNET_TEXT, MAINNET_TEXT]);
+  // prepareRun and runLegs each pass their network.
+  const allocation = { ...ALLOCATION, positions: Object.fromEntries(Object.entries({ eth: .3, btc: .3, xlm: .375, usdc: .025 }).map(([id, f]) => [id, { allocation_fraction: f }])) };
+  const c = client({ net: MAINNET_NET, account: unfunded });
+  const { plan } = await panel.prepareRun(c, allocation, MAINNET_NET, null);
+  assert.equal(plan.check, MAINNET_TEXT);
+  await assert.rejects(panel.runLegs({ client: c, owner: OWNER, generatedAt: ALLOCATION.generated_at, legs: plan.legs, states: {}, store: null, update() {} }), { message: MAINNET_TEXT });
+  assert.deepEqual(signedCalls(c), []);
+  const t = client({ account: unfunded });
+  assert.equal((await panel.prepareRun(t, ALLOCATION, TESTNET, null)).plan.check, TESTNET_TEXT);
+  await assert.rejects(run(t), { message: TESTNET_TEXT });
+});
+
+// The execution panel as the Builder mounts it, with stubbed hooks: state[i] replaces its i-th useState
+// (0: the pending store, 8: the price-impact limit field as typed). Returns every useState value and the panel element.
+function mountPanel(net, state = [], storage = memoryStorage()) {
+  const values = [];
+  const component = load("components/TestnetExecution.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/lib/vault": vaultLib, "@/lib/execution": execution, "@/lib/quant": quant,
+    "@/stores/useStellarWalletStore": { __esModule: true, default: (sel) => sel({ address: OWNER, networkError: null }) },
+    react: { ...React, useRef: () => ({ current: null }), useMemo: (fn) => fn(), useEffect() {},
+      useState: (init) => { const i = values.length; values.push(i in state ? state[i] : typeof init === "function" ? init() : init); return [values[i], () => {}]; } } },
+    { window: { localStorage: storage } }).default;
+  return { values, element: component({ allocation: ALLOCATION, net }) };
+}
+
+test("signed envelopes are stored per network: testnet keeps its key, and neither network lists the other's records for the same owner", () => {
+  const storage = memoryStorage();
+  const [testnetStore] = mountPanel(TESTNET, [], storage).values, [mainnetStore] = mountPanel(MAINNET_NET, [], storage).values;
+  testnetStore.put(OWNER, { generatedAt: ALLOCATION.generated_at, leg: "swap:XLM", hash: "a".repeat(64) });
+  assert.deepEqual(mainnetStore.list(OWNER), []);
+  mainnetStore.put(OWNER, { generatedAt: ALLOCATION.generated_at, leg: "sell:BTC", hash: "b".repeat(64) });
+  assert.deepEqual([testnetStore.list(OWNER).map(r => r.hash), mainnetStore.list(OWNER).map(r => r.hash)], [["a".repeat(64)], ["b".repeat(64)]]);
+  assert.deepEqual(Object.keys(storage.data).sort(), ["etesia.builder.pending", "etesia.builder.pending.mainnet"]);
+  assert.deepEqual(JSON.parse(storage.data["etesia.builder.pending"])[OWNER].map(r => r.hash), ["a".repeat(64)]);
+  // The testnet panel reads what pendingStore() stored under the existing key.
+  assert.deepEqual(panel.pendingStore(() => storage).list(OWNER), testnetStore.list(OWNER));
+  mainnetStore.drop(OWNER, "a".repeat(64));
+  assert.equal(testnetStore.list(OWNER).length, 1);
+});
+
+test("the price-impact limit field shows what is typed: empty or invalid applies the default, above the ceiling the ceiling, and the panel states the applied limit", async () => {
+  const c = client({ net: MAINNET_NET, quote: sellQuote({ BTC: 216n, ETH: 150n }), account: HOLDER });
+  const { plan } = await panel.prepareRun(c, SELLS, MAINNET_NET, null);
+  const field = (typed) => { const state = []; if (typed !== undefined) state[8] = typed; return mountPanel(MAINNET_NET, state).element.props; };
+  // The sells' price impacts are 2.16% and 1.50%.
+  for (const [typed, applied, blocked] of [[undefined, 1, true], ["", 1, true], ["abc", 1, true], ["2", 2, true], ["3", 3, false], ["9", 5, false]]) {
+    const props = field(typed);
+    assert.equal(props.limitText, typed ?? "1");
+    assert.equal(execution.impactLimit(MAINNET_NET, props.limitBps), applied * 100, String(typed));
+    const html = render({ ...props, plan, states: {} });
+    assert.ok(html.includes(`value="${typed ?? "1"}"/></label> This run&#x27;s limit is ${applied}%. A swap whose price impact is above it is not signed. Default 1%, at most 5%.`), html);
+    assert.equal(!!runButton(html)[1], blocked, String(typed));
+    assert.equal(html.includes(`is above the ${applied}% price-impact limit`), blocked, String(typed));
+  }
+  // The run checks the applied limit too: a swap above it is refused before any signature.
+  const { legs } = execution.testnetLegs(SELLS, MAINNET_NET);
+  const runAt = (d, typed) => panel.runLegs({ client: d, owner: OWNER, generatedAt: ALLOCATION.generated_at, legs, states: {}, store: null, limitBps: field(typed).limitBps, update() {} });
+  await assert.rejects(runAt(c, ""), /price impact 2\.16% is above the 1% price-impact limit/);
+  const steep = client({ net: MAINNET_NET, quote: sellQuote({ BTC: 600n, ETH: 150n }), account: HOLDER });
+  await assert.rejects(runAt(steep, "9"), { message: "Sell · BTC → USDC: price impact 6.00% is above the 5% price-impact limit. Lower the BTC source's amount and rebuild." });
+  assert.deepEqual([signedCalls(c), signedCalls(steep)], [[], []]);
+  assert.equal(await runAt(c, "3"), true);
 });

@@ -835,8 +835,55 @@ test("the Builder reads balances on the active mode's network", () => {
     state[16] = mode;
     const h = harness(state);
     h.render();
-    h.effects.find(fn => fn.toString().includes("setTestnet(null)"))();
+    h.effects.find(fn => fn.toString().includes("setOnchain(null)"))();
     assert.equal(h.requests.length, 1);
     assert.equal(h.requests[0].net, net);
   }
+});
+
+// The registry once Etesia-TF is deployed on mainnet with the Builder's own mainnet entries (as tests/allocation.test.cjs builds MAINNET_NET).
+const liveDeployment = network.vaultNetwork({ ...manifest, passphrase: network.MAINNET.passphrase, network_epoch: "mainnet-fixture" },
+  { ...network.MAINNET, wallets: ["Freighter", "xBull"], rpcUrl: "https://rpc.mainnet.example", explorerUrl: "https://stellar.expert/explorer/public", faucetUrl: null, indexer: "vaults/mainnet-fixture", soroswap: network.OWN_MAINNET.soroswap },
+  { xlm: "XLM", ...network.OWN_MAINNET.markets }, network.OWN_MAINNET.assets);
+const live = { ...vaults, VAULTS: vaults.VAULTS.map(v => ({ ...v, networks: { ...v.networks, mainnet: liveDeployment } })) };
+
+test("mainnet with a deployment: XLM less the keep-back, USDC, the held own assets under their universe coins and the vault's shares; a build is valued on the mainnet client and is not capped at 100 USDC", async () => {
+  const coins = [{ id: "xlm", tk: "XLM", name: "Stellar Lumens", allocationSupported: true }, { id: "usdc", tk: "USDC", name: "USD Coin" }, { id: "ustry", tk: "USTRY", name: "USTRY" },
+    { id: "eth", tk: "ETH", name: "Ethereum", allocationSupported: true }, { id: "btc", tk: "BTC", name: "Bitcoin", allocationSupported: true }, { id: "etesia-tf", tk: "ETESIA-TF", name: "Etesia TF Vault", allocationSupported: true }];
+  const onchain = { owner: "A", account: { funded: true, trustline: true, balance: "50.0000000", xlm: "100.0000000", subentries: 3, lines: { USDC: "50.0000000", ETH: "2.0000000", BTC: "0.5000000" } }, position: TESTNET_ACCOUNT.position };
+  const parts = [{ symbol: "ETH", percent: 100, quantity: 20000000n }, { symbol: "BTC", percent: 100, quantity: 5000000n }];
+  const valuation = { ETH: { quantity: 20000000n, value: 60000000000n, minOut: 59700000000n }, BTC: { quantity: 5000000n, value: 250000000000n, minOut: 248750000000n } };
+  const valued = [];
+  const page = (account) => {
+    const state = [];
+    state[0] = ["XLM"]; state[1] = { ETH: { percent: 100 }, BTC: { percent: 100 } }; state[2] = account; state[3] = "select"; state[5] = coins; state[16] = "mainnet";
+    state[13] = ["usdc"]; state[14] = ["usdc", "ustry"]; // the fixture deployment has no USTRY market, so the USDC reserve
+    const h = harness(state, live, { vaultClient: (net) => ({ net }), valueSources: async (...args) => { valued.push(args); return valuation; } });
+    h.balances.byTk = { XLM: 100, USDC: 50, ETH: 2, BTC: 0.5, SHX: 0 };
+    h.prices.bySymbol = { ...h.prices.bySymbol, ETH: { price: 3000 }, BTC: { price: 50000 } };
+    const props = nodes(h.render()).find((node) => node.type === h.FundingPanel).props;
+    return { h, props, tree: h.FundingPanel(props) };
+  };
+  const { h, props, tree } = page(onchain);
+  const rows = nodes(tree).filter((node) => node.props?.className?.startsWith("holding-row"));
+  // Two base reserves, three lines, the SHX and EURC lines a run may add, and eight transactions: 11.5 XLM.
+  assert.match(text(rows[0]), /^XLMStellar Lumens · MAX keeps 11\.5000000 XLM back for fees and the account reserve100/);
+  assert.deepEqual(rows.slice(1).map(text).map((row) => row.replace(/\$.*$/, "")), ["USDCUSD Coin50", "ETHEthereum2", "BTCBitcoin0.5", "ETESIA-TFVault shares · 81.85 USDC81.33"]);
+  assert.deepEqual(rows.map((row) => nodes(row).find((node) => node.props && "coin" in node.props).props.coin.id), ["xlm", "usdc", "eth", "btc", "etesia-tf"]);
+  // The amount fields keep the daily-close rate: no one-unit quote.
+  assert.deepEqual(["ETH", "BTC"].map((symbol) => [valueInput(tree, symbol).props.disabled, valueInput(tree, symbol).props.value]), [[false, "6000.00"], [false, "25000.00"]]);
+  assert.match(text(tree), /USDC value at the daily close, valued again at Soroswap Aggregator API quotes and the vault's share value when built\./);
+  assert.match(text(tree), /Valued at Soroswap Aggregator API reference quotes and the vault's share value when built, including reserves and buffers\./);
+  assert.ok(!/testnet|Hypothetical capital|at most 100 USDC/i.test(text(tree)), text(tree));
+  assert.equal(buildButton(tree).props.disabled, false);
+  // 31,000 USDC selected: valued once on the mainnet client, sent in full and stored without a cap.
+  const pending = props.onBuild();
+  await flush();
+  assert.deepEqual(valued, [[{ net: liveDeployment }, parts, onchain.position]]);
+  assert.equal(h.quantRequests[0].body.portfolio_value_usdc, 31000);
+  h.quantRequests[0].resolve({ status: "valid", positions: { xlm: {} } });
+  await pending;
+  assert.deepEqual([h.state[4].sources, h.state[4].valuation, "capped" in h.state[4]], [parts, valuation, false]);
+  // Before the account is read, the XLM row says so.
+  assert.match(text(page(null).tree), /Stellar Lumens · reading the mainnet account…/);
 });
