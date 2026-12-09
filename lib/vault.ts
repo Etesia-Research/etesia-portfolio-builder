@@ -22,6 +22,15 @@
 //   simulated (never re-prepared) and valid 180 s; 428 CREATE_TRUSTLINE; 429
 //   with Retry-After. A testnet build decoded on 2026-11-11 invokes the
 //   manifest router's swap_exact_tokens_for_tokens with source-account auth.
+//   Aggregator v3 ABI and errors from soroswap-docs aggregator/technical-reference/
+//   contracts/aggregator-v3: swap_exact_in(user: Address, token_in: Address,
+//   amount_in: i128, token_out: Address, min_out: i128, routes: Vec<Route>,
+//   partner: Option<Partner>) -> i128, Route { amount_in, hops: Vec<Hop> },
+//   Hop = Soroswap | Aqua | Sushi | Curve | Phoenix | Comet; errors 1 Paused,
+//   2 InvalidAmount, 5 BadRoute, 7 InsufficientOutput. A mainnet build decoded
+//   from the API invokes the aggregator's swap_exact_in with one
+//   source-account authorization entry covering that call and, below it, the
+//   transfer of amount_in of token_in from the user to the aggregator.
 //
 // Flow per vault action: preview_* simulation sets the bound, prepareTransaction
 // simulates the call itself and assembles footprint/auth/fees, the wallet
@@ -36,7 +45,7 @@
 import {
   Account, Address, Asset, BASE_FEE, Contract, Horizon, Keypair, NotFoundError, Operation,
   TransactionBuilder, humanizeEvents, nativeToScVal, rpc, scValToNative, xdr,
-  type Transaction,
+  Transaction,
 } from "@stellar/stellar-sdk";
 import type { VaultNetworkConfig } from "@/lib/network";
 import { signTx } from "@/components/stellar/walletKit";
@@ -94,6 +103,17 @@ export const ROUTER_ERRORS: Record<number, string> = {
   513: "The swap output would be zero.",
   514: "The swap route is invalid.",
 };
+
+// Soroswap Aggregator v3 error codes (soroswap-docs "Aggregator v3", Errors).
+export const AGGREGATOR_ERRORS: Record<number, string> = {
+  1: "Swaps are paused on the Soroswap aggregator.",
+  2: "The swap amount and its minimum must be positive.",
+  5: "The aggregator refused the route. Quote again and retry.",
+  7: "The price moved beyond the 0.5% minimum between the quote and execution. Quote again and retry.",
+};
+
+// The aggregator's Hop variant of each venue a network may quote over.
+const HOPS: Record<string, string> = { soroswap: "Soroswap", aqua: "Aqua", sushi: "Sushi", comet: "Comet" };
 
 // A contract's own error, as the host reports it: a panic with an error code,
 // or (observed from the Soroswap router on testnet) a returned Err.
@@ -228,7 +248,12 @@ export function vaultClient(net: VaultNetworkConfig) {
   // its code as "contract call failed", so both the contract and the text must match.
   const failure = (contract: string) => new RegExp(`contract:${contract}, topics:\\[error, Error\\(Contract, #(\\d+)\\)\\], data:(?:\\["${FAILING}"|"${ESCALATED.replace(/[()]/g, "\\$&")}")`);
   const VAULT_FAILURE = failure(net.vault);
-  const ROUTER_FAILURE = failure(net.router);
+  // The swap contract: the network's aggregator, or else the manifest router.
+  const aggregator = net.soroswap?.aggregator;
+  const SWAP_FAILURE = failure(aggregator ?? net.router);
+  const swapError = (code: number) => aggregator
+    ? `${AGGREGATOR_ERRORS[code] ?? "The Soroswap aggregator rejected the swap."} (aggregator ${aggregator} error ${code})`
+    : `${ROUTER_ERRORS[code] ?? "The Soroswap router rejected the swap."} (router ${net.router} error ${code})`;
 
   // Turn any simulation, submission or wallet failure into a user message.
   function vaultError(err: unknown): string {
@@ -241,8 +266,8 @@ export function vaultClient(net: VaultNetworkConfig) {
       return "The USDC transfer would leave a balance out of range: not enough USDC for this deposit, or the trustline limit reached for this withdrawal.";
     const code = Number(VAULT_FAILURE.exec(message)?.[1]);
     if (VAULT_ERRORS[code]) return `${VAULT_ERRORS[code]} (vault error ${code})`;
-    const routerCode = Number(ROUTER_FAILURE.exec(message)?.[1]);
-    if (routerCode) return `${ROUTER_ERRORS[routerCode] ?? "The Soroswap router rejected the swap."} (router ${net.router} error ${routerCode})`;
+    const swapCode = Number(SWAP_FAILURE.exec(message)?.[1]);
+    if (swapCode) return swapError(swapCode);
     if (/Error\(Auth,/.test(message)) return "Authorization failed in simulation: the vault call must be signed by the connected account.";
     if (/Account not found/i.test(message)) return `This account is not funded on ${net.label} yet. Fund it with XLM first.`;
     return (message.split("\n")[0] || "Unknown error.");
@@ -410,8 +435,8 @@ export function vaultClient(net: VaultNetworkConfig) {
       if (retry && needsResimulation(final.resultXdr)) return retry();
       const code = onchainVaultCode(final.diagnosticEventsXdr);
       if (code && VAULT_ERRORS[code]) throw new Error(`${VAULT_ERRORS[code]} (vault error ${code}) Transaction ${hash} failed onchain; only the fee was charged.`);
-      const routerCode = onchainVaultCode(final.diagnosticEventsXdr, net.router);
-      if (routerCode) throw new Error(`${ROUTER_ERRORS[routerCode] ?? "The Soroswap router rejected the swap."} (router ${net.router} error ${routerCode}) Transaction ${hash} failed onchain; only the fee was charged.`);
+      const swapCode = onchainVaultCode(final.diagnosticEventsXdr, aggregator ?? net.router);
+      if (swapCode) throw new Error(`${swapError(swapCode)} Transaction ${hash} failed onchain; only the fee was charged.`);
       throw new Error(`Transaction ${hash} failed onchain (${final.resultXdr.result.type}).`);
     }
     throw unknownOutcome(envelope, `was not found within ${POLL_ATTEMPTS} seconds, past its time bound`);
@@ -481,31 +506,75 @@ export function vaultClient(net: VaultNetworkConfig) {
         throw new Error("the quote does not match the requested swap or its output would be zero");
       return { amountOut: BigInt(amountOut), minOut: BigInt(minOut), quote };
     } catch (err) {
-      throw Object.assign(new Error(`No Soroswap testnet quote for ${assetSymbol(assetIn)} → ${assetSymbol(assetOut)}: ${vaultError(err)}`), { noPath: (err as { noPath?: boolean }).noPath === true });
+      throw Object.assign(new Error(`No Soroswap ${net.soroswap.network} quote for ${assetSymbol(assetIn)} → ${assetSymbol(assetOut)}: ${vaultError(err)}`), { noPath: (err as { noPath?: boolean }).noPath === true });
     }
   }
 
-  // The built transaction must be the quoted swap and nothing else: the
-  // owner's single swap_exact_tokens_for_tokens on the manifest router, with
+  // The built transaction must be the quoted swap and nothing else, never a
+  // fee-bump envelope around it: the owner's single swap_exact_tokens_for_tokens on the manifest router, with
   // its five arguments: the quote's amount in, its minimum out, its two assets,
   // and to = owner. Its time bound ends within API_TX_SECONDS (plus clock
   // slack), so the pending and expiry rules hold, and its fee is at most MAX_SWAP_FEE.
   function checkBuilt(tx: Transaction, owner: string, quoted: SwapQuote, path: string[]) {
+    if (aggregator) {
+      if (!(tx instanceof Transaction) || !isAggregatorSwap(tx, owner, quoted, path, aggregator))
+        throw new Error("The Soroswap API built a transaction that is not the quoted swap on the network's aggregator. Nothing was signed.");
+      return;
+    }
     const op = tx.operations[0];
     const call = tx.operations.length === 1 && op.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? op.func.invokeContract : null;
     const [amountIn, minOut, route, to] = call ? call.args.map((arg) => scValToNative(arg)) : [];
     const now = Math.floor(Date.now() / 1000), maxTime = Number(tx.timeBounds?.maxTime ?? 0);
-    if (tx.source !== owner || !call || Address.fromScAddress(call.contractAddress).toString() !== net.router || String(call.functionName) !== "swap_exact_tokens_for_tokens"
+    if (!(tx instanceof Transaction) || tx.source !== owner || !call || Address.fromScAddress(call.contractAddress).toString() !== net.router || String(call.functionName) !== "swap_exact_tokens_for_tokens"
       || call.args.length !== 5 || amountIn !== BigInt(quoted.quote.amountIn as string) || minOut !== quoted.minOut || !Array.isArray(route) || route[0] !== path[0] || route.at(-1) !== path.at(-1) || to !== owner
       || !(maxTime > now && maxTime <= now + API_TX_SECONDS + API_TX_SLACK) || BigInt(tx.fee) > MAX_SWAP_FEE)
       throw new Error("The Soroswap API built a transaction that is not the quoted swap on the manifest router. Nothing was signed.");
   }
 
+  // On an aggregator network the built transaction must be the owner's single
+  // swap_exact_in on the aggregator, with its seven arguments: user = owner,
+  // the quote's two assets, its amount in and its minimum out, non-empty
+  // routes whose every hop is on a venue of the network's protocols, and a
+  // partner. Its only authorization is one source-account entry whose root is
+  // that same call and whose one sub-invocation, itself without any, is the
+  // transfer of amount_in of token_in from the owner to the aggregator: the
+  // envelope signature authorizes every source-account entry, and the routes
+  // name pool contracts that the API chooses. Same time bound and fee cap as
+  // the router's swap. Anything malformed is a refusal, never a TypeError.
+  function isAggregatorSwap(tx: Transaction, owner: string, quoted: SwapQuote, path: string[], aggregator: string): boolean {
+    const invokes = (node: xdr.SorobanAuthorizedInvocation | undefined, contract: string, fn: string, args: xdr.ScVal[]) => {
+      const call = node?.function.type === "sorobanAuthorizedFunctionTypeContractFn" ? node.function.contractFn : null;
+      return !!call && Address.fromScAddress(call.contractAddress).toString() === contract && String(call.functionName) === fn
+        && call.args.length === args.length && call.args.every((arg, i) => arg.equals(args[i]));
+    };
+    const venues = net.soroswap.protocols.map((protocol) => HOPS[protocol]).filter(Boolean);
+    try {
+      const op = tx.operations[0];
+      const call = tx.operations.length === 1 && op.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? op.func.invokeContract : null;
+      if (tx.source !== owner || !call || Address.fromScAddress(call.contractAddress).toString() !== aggregator || String(call.functionName) !== "swap_exact_in" || call.args.length !== 7) return false;
+      const [user, tokenIn, amountIn, tokenOut, minOut, routes] = call.args.map((arg) => scValToNative(arg));
+      const auth = op.type === "invokeHostFunction" ? op.auth ?? [] : [];
+      const root = auth[0]?.rootInvocation, transfer = root?.subInvocations[0];
+      const now = Math.floor(Date.now() / 1000), maxTime = Number(tx.timeBounds?.maxTime ?? 0);
+      return user === owner && tokenIn === path[0] && amountIn === BigInt(quoted.quote.amountIn as string) && tokenOut === path.at(-1) && minOut === quoted.minOut
+        && Array.isArray(routes) && routes.length > 0 && routes.every((route) => Array.isArray(route?.hops) && route.hops.length > 0
+          && route.hops.every((hop: unknown) => Array.isArray(hop) && venues.includes(hop[0])))
+        && auth.length === 1 && auth[0].credentials.type === "sorobanCredentialsSourceAccount"
+        && invokes(root, aggregator, "swap_exact_in", call.args) && root?.subInvocations.length === 1
+        && invokes(transfer, path[0], "transfer", [call.args[0], Address.fromString(aggregator).toScVal(), call.args[2]]) && transfer?.subInvocations.length === 0
+        && maxTime > now && maxTime <= now + API_TX_SECONDS + API_TX_SLACK && BigInt(tx.fee) <= MAX_SWAP_FEE;
+    } catch {
+      return false;
+    }
+  }
+
   // Exact-in swap to the connected account: quoted, built by the API, checked,
   // then signed and submitted. floor is the least minimum accepted (a sell's
-  // share of the minimum its source was valued at). A quote answered "No path found" is marked unquoted;
+  // share of the minimum its source was valued at). accept, when given, sees
+  // the quote that is then built (also on the retry) and refuses it by
+  // throwing: nothing is built or signed. A quote answered "No path found" is marked unquoted;
   // a resource failure is quoted and built again once.
-  async function swapExactIn(owner: string, amountIn: bigint, path: string[], onSigned?: OnSigned, floor = BigInt(0), retried = false): Promise<Receipt> {
+  async function swapExactIn(owner: string, amountIn: bigint, path: string[], onSigned?: OnSigned, floor = BigInt(0), accept?: (quoted: SwapQuote) => Promise<void>, retried = false): Promise<Receipt> {
     const [assetIn, assetOut] = [path[0], path.at(-1)!];
     let quoted;
     try {
@@ -516,11 +585,12 @@ export function vaultClient(net: VaultNetworkConfig) {
     const out = swapReturns(path);
     if (quoted.minOut < floor)
       throw new Error(`The ${assetSymbol(assetIn)} → ${assetSymbol(assetOut)} quote's minimum (${fromUnits(quoted.minOut, out.decimals)} ${out.unit}) is now below the ${fromUnits(floor, out.decimals)} ${out.unit} the allocation was budgeted from. Rebuild the allocation.`);
+    await accept?.(quoted);
     const { xdr: built } = await soroswap("build", { network: net.soroswap.network, quote: quoted.quote, from: owner });
     const tx = TransactionBuilder.fromXDR(built, net.passphrase) as Transaction;
     checkBuilt(tx, owner, quoted, path);
     const action = `Swap ${fromUnits(amountIn, assetOf(assetIn)?.decimals ?? 7)} ${assetSymbol(assetIn)} → ${assetSymbol(assetOut)}`;
-    return submit(tx, action, out, API_TX_SECONDS, onSigned, retried ? null : () => swapExactIn(owner, amountIn, path, onSigned, floor, true));
+    return submit(tx, action, out, API_TX_SECONDS, onSigned, retried ? null : () => swapExactIn(owner, amountIn, path, onSigned, floor, accept, true));
   }
 
   // Preview for the form, shown before anything is signed; the flows below

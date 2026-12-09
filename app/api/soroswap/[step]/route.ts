@@ -1,24 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { StrKey } from "@stellar/stellar-sdk";
-import { TESTNET, type VaultNetworkConfig } from "@/lib/network";
+import type { VaultNetworkConfig } from "@/lib/network";
+import { VAULTS } from "@/lib/vaults";
 
 // Server-side proxy for the Soroswap Aggregator API's /quote and /quote/build.
-// It keeps SOROSWAP_API_KEY off the client, accepts only the fields a testnet
+// It keeps SOROSWAP_API_KEY off the client, accepts only the fields an
 // allocation leg needs, forces tradeType, protocols and slippageBps from the
 // network config on /quote, builds on /build only a quote of that shape (router
 // platform, those protocols, the minimum at that slippage), and passes the
 // API's status and body through (201 on success, 428 with actionData, 429 with
 // Retry-After). /send is not proxied: the browser submits the signed
 // transaction through its own RPC.
+// On a network with an aggregator (mainnet) the API builds both "aggregator"
+// and "router" quotes as swap_exact_in on Aggregator v3, so /build accepts
+// either, requires every hop of every route on the network's venues (a route's
+// protocol_id names only its first hop), and accepts rawTrade.amountIn below
+// amountIn by the aggregator fee, which is taken from the input.
 //
 // doc-checked: soroswap-docs api/quickstart, api-reference/quote/quote,
-//   api-reference/quote/build, api/errors, api/plans, api/stellar-gotchas.
+//   api-reference/quote/build, api/errors, api/plans, api/stellar-gotchas,
+//   api/sdex, api/going-to-production, aggregator/supported-amms,
+//   aggregator/technical-reference/contracts/aggregator-v3.
 
 export const dynamic = "force-dynamic";
 
 const SOROSWAP_API = "https://api.soroswap.finance";
-// Only networks whose swaps execute; mainnet stays simulated and has no route here.
-const NETWORKS: Record<string, VaultNetworkConfig> = { [TESTNET.soroswap.network]: TESTNET };
+// Only networks with a deployment in the registry; a network without one has no route here.
+const NETWORKS: Record<string, VaultNetworkConfig> = Object.fromEntries(VAULTS.flatMap((vault) => Object.values(vault.networks))
+  .filter((net): net is VaultNetworkConfig => net !== null).map((net) => [net.soroswap.network, net]));
 const AMOUNT = /^[1-9]\d{0,37}$/; // positive integer units, within i128
 const MAX_BODY = 16384;
 
@@ -31,20 +40,27 @@ function checkAssets(net: VaultNetworkConfig, assetIn: unknown, assetOut: unknow
 }
 
 // A /quote answer as this route asks for it (soroswap-docs api-reference/quote/quote):
-// the Soroswap router platform, only the network's protocols, no gasless
+// the Soroswap router platform (or aggregator, on a network with an aggregator),
+// only the network's protocols (on every hop, with an aggregator), no gasless
 // trustline, every path from assetIn to assetOut, rawTrade's amounts equal to
-// the quote's, and a minimum no lower than amountOut at the network's slippage.
+// the quote's (rawTrade.amountIn after the fee, with an aggregator), and a
+// minimum no lower than amountOut at the network's slippage.
 function checkQuote(net: VaultNetworkConfig, quote: any): string | null {
-  const { protocols, slippageBps } = net.soroswap;
+  const { protocols, slippageBps, aggregator } = net.soroswap;
   const { assetIn, assetOut, amountIn, amountOut, otherAmountThreshold, rawTrade, routePlan } = quote;
   const ends = (path: unknown) => Array.isArray(path) && path[0] === assetIn && path.at(-1) === assetOut;
+  const hops = (part: any) => !aggregator || Array.isArray(part.hops) && part.hops.length > 0 && part.hops.every((hop: any) => protocols.includes(hop?.protocol));
   const distribution = rawTrade?.distribution;
-  if (quote.platform !== "router" || quote.gaslessTrustline != null) return "quote must be a Soroswap router quote";
+  const platforms = aggregator ? ["aggregator", "router"] : ["router"];
+  if (!platforms.includes(quote.platform) || quote.gaslessTrustline != null) return `quote must be a Soroswap ${platforms.join(" or ")} quote`;
   if (!Array.isArray(routePlan) || !routePlan.length || !routePlan.every((route) => protocols.includes(route?.swapInfo?.protocol) && ends(route.swapInfo.path))
-    || !Array.isArray(distribution) || !distribution.length || !distribution.every((part) => protocols.includes(part?.protocol_id) && ends(part.path)))
+    || !Array.isArray(distribution) || !distribution.length || !distribution.every((part) => protocols.includes(part?.protocol_id) && ends(part.path) && hops(part)))
     return `quote must route only through ${protocols.join(", ")} from assetIn to assetOut`;
   const min = String(otherAmountThreshold);
-  if (rawTrade.amountIn !== amountIn || typeof amountOut !== "string" || !AMOUNT.test(amountOut) || !AMOUNT.test(min) || String(rawTrade.amountOutMin) !== min
+  // The aggregator takes its fee from the input: rawTrade.amountIn is the amount routed after it.
+  const paid = rawTrade.amountIn;
+  const input = aggregator ? typeof paid === "string" && AMOUNT.test(paid) && BigInt(paid) <= BigInt(amountIn) : paid === amountIn;
+  if (!input || typeof amountOut !== "string" || !AMOUNT.test(amountOut) || !AMOUNT.test(min) || String(rawTrade.amountOutMin) !== min
     || BigInt(min) < BigInt(amountOut) * BigInt(10000 - slippageBps) / BigInt(10000))
     return `quote's minimum must be the API's at ${slippageBps / 100}% slippage`;
   return null;

@@ -141,6 +141,36 @@ test("TESTNET.router and markets come from the manifest; mainnet has no markets"
   assert.equal("router" in MAINNET, false);
 });
 
+test("OWN_MAINNET holds ETH, BTC, SHX and EURC with the ids of lib/assets.ts; TESTNET's price-impact limit is fixed at 2%", () => {
+  const { ASSET_CONTRACTS } = load("lib/assets.ts");
+  assert.deepEqual(network.OWN_MAINNET.assets.map(a => a.symbol), ["ETH", "BTC", "SHX", "EURC"]);
+  for (const asset of network.OWN_MAINNET.assets) {
+    const [code, issuer] = asset.classic.split(":");
+    assert.deepEqual([code, asset.address, issuer, asset.kind, asset.decimals], [asset.symbol, ASSET_CONTRACTS[asset.symbol].contract, ASSET_CONTRACTS[asset.symbol].issuer, "Builder product", 7]);
+    assert.equal(new sdk.Asset(code, issuer).contractId(sdk.Networks.PUBLIC), asset.address, asset.symbol);
+  }
+  assert.deepEqual(network.OWN_MAINNET.markets, { eth: "ETH", btc: "BTC", shx: "SHX", eurc: "EURC" });
+  assert.deepEqual(network.OWN_MAINNET.soroswap, { network: "mainnet", protocols: ["soroswap", "aqua", "sushi", "comet"], slippageBps: 50,
+    aggregator: "CARVQXFP4JF5ELLXUMQ6DALR346YVGBMQOHB4ENA7SSVXAYABXLBDDC4", impactLimitBps: 100, impactLimitMaxBps: 500, referenceUsdc: 100000000n });
+  assert.deepEqual(TESTNET.soroswap, { network: "testnet", protocols: ["soroswap"], slippageBps: 50, impactLimitBps: 200, impactLimitMaxBps: 200 });
+  assert.equal(vaults.VAULTS[0].networks.mainnet, null);
+});
+
+test("a mainnet network with the own entries keeps the manifest's assets and adds the four, with their markets", () => {
+  const { OWN_MAINNET } = network;
+  const source = { ...mainnetManifest, passphrase: MAINNET.passphrase };
+  const net = network.vaultNetwork(source, { ...MAINNET, wallets: ["Freighter"], rpcUrl: "https://rpc.mainnet.example", explorerUrl: "https://stellar.expert/explorer/public",
+    faucetUrl: null, indexer: "vaults/mainnet-fixture", soroswap: OWN_MAINNET.soroswap }, { xlm: "XLM", ...OWN_MAINNET.markets }, OWN_MAINNET.assets);
+  assert.deepEqual(net.assets, Object.fromEntries([...source.assets, ...OWN_MAINNET.assets].map(a => [a.symbol, a])));
+  for (const asset of source.assets) assert.deepEqual(net.assets[asset.symbol], asset);
+  assert.deepEqual(net.markets, { xlm: "XLM", eth: "ETH", btc: "BTC", shx: "SHX", eurc: "EURC" });
+  assert.equal(net.soroswap, OWN_MAINNET.soroswap);
+  // An own entry may not repeat a manifest symbol or address.
+  const [eth] = OWN_MAINNET.assets;
+  assert.throws(() => network.vaultNetwork(source, { ...MAINNET, rpcUrl: "r", explorerUrl: "e", faucetUrl: null, indexer: "i" }, {}, [{ ...eth, symbol: "XLM" }]), /Own asset XLM is already a manifest asset/);
+  assert.throws(() => network.vaultNetwork(source, { ...MAINNET, rpcUrl: "r", explorerUrl: "e", faucetUrl: null, indexer: "i" }, {}, [{ ...eth, address: source.assets[0].address }]), /Own asset ETH is already a manifest asset/);
+});
+
 test("a market symbol missing from the manifest throws", () => {
   const endpoints = { label: "Stellar testnet", passphrase: sdk.Networks.TESTNET, horizonUrl: "h", wallets: [], rpcUrl: "r", explorerUrl: "e", faucetUrl: null, indexer: "i" };
   assert.throws(() => network.vaultNetwork(testnetManifest, endpoints, { aqua: "AQUA" }), /Market asset AQUA is not in the manifest/);

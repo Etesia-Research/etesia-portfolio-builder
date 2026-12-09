@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import useStellarWalletStore from "@/stores/useStellarWalletStore";
 import { API_TX_SECONDS, DEADLINE_SECONDS, SHARE_DECIMALS, fromUnits, minBound, vaultClient } from "@/lib/vault";
-import { IMPACT_LIMIT_BPS, TOLERANCE, liquiditySwaps, priceImpactBps, referenceIn, runKeep, testnetCheck, testnetLegs, tokenUnits } from "@/lib/execution";
+import { TOLERANCE, impactLimit, liquiditySwaps, priceImpactBps, referenceIn, runKeep, testnetCheck, testnetLegs, tokenUnits } from "@/lib/execution";
 import { quantRequest } from "@/lib/quant";
 import SharesInWallet from "@/components/SharesInWallet";
 
-// Testnet execution of a Builder allocation: the rebalance of the selected
-// sources to the allocation's targets, where every leg is a real Stellar testnet
-// transaction signed by the wallet, one per leg, in the order of testnetLegs.
+// Execution of a Builder allocation on its network (testnet, or mainnet once
+// deployed): the rebalance of the selected sources to the allocation's targets,
+// where every leg is a real Stellar transaction on that network signed by the
+// wallet, one per leg, in the order of testnetLegs.
 // A receipt comes only from a SUCCESS getTransaction. A leg whose signed
 // envelope could still be included is never signed again: its hash is kept in
 // localStorage until it resolves, and an unresolved one blocks every new run.
@@ -22,20 +23,21 @@ const DONE = new Set(["confirmed", "skipped", "untracked"]);
 const MAY_HAVE_EXECUTED = new Set(["SUCCESS", "OUTSIDE_HISTORY"]);
 const STAND_IN = " · USTRY stand-in on testnet";
 
-// Pending signed envelopes by owner; null when browser storage is unavailable.
-export function pendingStore(getStorage = () => window.localStorage) {
+// Pending signed envelopes by owner under one network's key (an address is the
+// same on every network); null when browser storage is unavailable.
+export function pendingStore(getStorage = () => window.localStorage, key = STORE_KEY) {
   let storage;
   try {
     storage = getStorage();
-    storage.getItem(STORE_KEY);
+    storage.getItem(key);
   } catch {
     return null;
   }
   const all = () => {
-    try { return JSON.parse(storage.getItem(STORE_KEY) || "{}"); } catch { return {}; }
+    try { return JSON.parse(storage.getItem(key) || "{}"); } catch { return {}; }
   };
   const save = (owner, records) => {
-    try { storage.setItem(STORE_KEY, JSON.stringify({ ...all(), [owner]: records })); } catch { /* reported by the banner when storage is unavailable */ }
+    try { storage.setItem(key, JSON.stringify({ ...all(), [owner]: records })); } catch { /* reported by the banner when storage is unavailable */ }
   };
   return {
     list: (owner) => all()[owner] ?? [],
@@ -59,10 +61,10 @@ const returnsFor = (client, leg) => leg.kind === "vault" || leg.kind === "withdr
 
 // A swap's price impact (basis points) against a reference quote of the same
 // pair and direction: ref when given (the rate its source was valued at),
-// else a fresh one-unit quote, needed only when the swap is larger than that.
+// else a fresh reference quote (referenceIn), needed only when the swap is larger than that.
 async function impactOf(client, leg, amountOut, ref) {
   if (!ref) {
-    const amountIn = referenceIn(leg.amountIn);
+    const amountIn = referenceIn(client.net, leg.amountIn, leg.kind === "sell" ? amountOut : leg.amountIn);
     ref = { amountIn, amountOut: amountIn === leg.amountIn ? amountOut : (await client.quoteSwap(amountIn, leg.path)).amountOut };
   }
   return priceImpactBps(leg.amountIn, amountOut, ref.amountIn, ref.amountOut);
@@ -70,11 +72,16 @@ async function impactOf(client, leg, amountOut, ref) {
 
 const percentText = (bps) => `${(bps / 100).toFixed(2)}%`;
 
-// The swaps whose price impact is above the limit, named with their impact
-// and what to lower; null when none is. impacts: { [leg key]: { impactBps } }.
-export function impactProblem(legs, impacts) {
-  const steep = legs.filter((leg) => impacts[leg.key]?.impactBps > IMPACT_LIMIT_BPS);
-  return steep.length ? steep.map((leg) => `${legLabel(leg)}: price impact ${percentText(impacts[leg.key].impactBps)} is above the ${IMPACT_LIMIT_BPS / 100}% limit of the shallow testnet pool. ${leg.kind === "sell" ? `Lower the ${leg.symbol} source's amount and rebuild.` : "Lower the sources' amounts and rebuild."}`).join(" ") : null;
+// The swaps whose price impact is above limitBps, named with their impact
+// and what to lower (or, below the network's ceiling, that the limit can be
+// raised); null when none is. impacts: { [leg key]: { impactBps } }.
+export function impactProblem(legs, impacts, net, limitBps) {
+  const { impactLimitBps, impactLimitMaxBps } = net.soroswap;
+  const steep = legs.filter((leg) => impacts[leg.key]?.impactBps > limitBps);
+  const lower = (leg) => leg.kind === "sell" ? `Lower the ${leg.symbol} source's amount and rebuild` : "Lower the sources' amounts and rebuild";
+  const text = (leg) => impactLimitMaxBps <= impactLimitBps ? `price impact ${percentText(impacts[leg.key].impactBps)} is above the ${limitBps / 100}% limit of the shallow testnet pool. ${lower(leg)}.`
+    : `price impact ${percentText(impacts[leg.key].impactBps)} is above the ${limitBps / 100}% price-impact limit. ${lower(leg)}${limitBps < impactLimitMaxBps ? ` or raise the limit (at most ${impactLimitMaxBps / 100}%).` : "."}`;
+  return steep.length ? steep.map((leg) => `${legLabel(leg)}: ${text(leg)}`).join(" ") : null;
 }
 
 // Expected and minimum output of each leg before signing: Soroswap API quotes
@@ -112,23 +119,26 @@ export async function resolveRecord(client, store, owner, record) {
 
 const VAULT_LEGS = new Set(["vault", "withdraw", "redeem"]);
 
-// The selected sources valued at testnet execution prices (USDC units): USDC
-// 1:1, XLM and tRESERVE at their reference rate to USDC (a Soroswap API quote
-// of one whole unit, kept as ref), vault shares at their value from
+// The selected sources valued at execution prices (USDC units): USDC 1:1, an
+// asset at its reference rate to USDC (a Soroswap API quote sized by
+// referenceIn, kept as ref; on a network with referenceUsdc the whole quantity
+// is quoted first for the USDC value that sizes it), vault shares at their value from
 // readPosition in proportion to the shares selected, with the redeem
 // preview's 0.5% bound as their minimum and the owner's max withdraw. A failed
-// quote throws, which blocks the build. Few quotes (at most two), within the
+// quote throws, which blocks the build. Few quotes (on testnet at most two), within the
 // API's burst; the client waits out a 429.
 export async function valueSources(client, sources, position) {
   const net = client.net;
   return Object.fromEntries(await Promise.all(sources.map(async ({ symbol, quantity }) => {
     if (symbol === "USDC") return [symbol, { quantity, value: quantity, minOut: quantity }];
     if (net.assets[symbol]) {
-      // Not a quote of the whole quantity: on a shallow testnet pool its price
-      // impact would undervalue the part kept. The minimum counts the
+      // Not valued at a quote of the whole quantity: its price impact would
+      // undervalue the part kept. The minimum counts the
       // reference quote's minimum 0.5% below until prepareRun quotes the sell.
-      const amountIn = referenceIn(quantity);
-      const { amountOut, minOut } = await client.quoteSwap(amountIn, [net.assets[symbol].address, net.usdc.contract]);
+      const path = [net.assets[symbol].address, net.usdc.contract];
+      const whole = net.soroswap.referenceUsdc != null ? await client.quoteSwap(quantity, path) : null;
+      const amountIn = referenceIn(net, quantity, whole?.amountOut);
+      const { amountOut, minOut } = whole && amountIn === quantity ? whole : await client.quoteSwap(amountIn, path);
       return [symbol, { quantity, value: quantity * amountOut / amountIn, minOut: minBound(quantity * minOut / amountIn), ref: { amountIn, amountOut } }];
     }
     const redeem = await client.preview("redeem", fromUnits(quantity, SHARE_DECIMALS));
@@ -155,12 +165,12 @@ async function topUp(owner, build, legs) {
 // unresolved one blocks the run; one that may have executed is listed as an
 // earlier allocation's), read the account (and the vault position for vault
 // legs), plan the rebalance from the valuation fixed when the allocation was
-// built, ask for the testnet liquidity top-up of its swaps (plan.liquidity),
-// and only then quote the legs: first the sells at the amounts they sell (against
+// built, on testnet ask for the testnet liquidity top-up of its swaps (plan.liquidity,
+// null elsewhere), and only then quote the legs: first the sells at the amounts they sell (against
 // the reference rate their source was valued at), whose minimums, 0.5% below
 // the quotes', size the buys; then the other legs. A sell without a quote
-// throws, so the run cannot start on buys sized without it. A swap above the
-// price impact limit blocks the run (plan.impact).
+// throws, so the run cannot start on buys sized without it. The panel
+// measures plan.quotes against the run's price-impact limit.
 export async function prepareRun(client, allocation, net, store) {
   const { owner } = allocation;
   const open = [], earlier = [];
@@ -177,7 +187,7 @@ export async function prepareRun(client, allocation, net, store) {
   }
   const account = await client.readUsdcLine(owner);
   const planned = testnetLegs(allocation, net).legs;
-  const liquidity = await topUp(owner, allocation.generated_at, planned);
+  const liquidity = net.soroswap.network === "testnet" ? await topUp(owner, allocation.generated_at, planned) : null;
   const sellLegs = planned.filter((leg) => leg.kind === "sell");
   const sells = await quoteLegs(client, sellLegs, (leg) => allocation.valuation[leg.symbol]?.ref);
   const unquoted = sellLegs.find((leg) => sells[leg.key].error);
@@ -186,10 +196,10 @@ export async function prepareRun(client, allocation, net, store) {
   const { legs, kept, rows, capital } = testnetLegs(allocation, net, sold);
   const position = legs.some((leg) => VAULT_LEGS.has(leg.kind)) ? await client.readPosition(owner) : null;
   const quotes = { ...await quoteLegs(client, legs.filter((leg) => leg.kind !== "sell")), ...sells };
-  return { plan: { legs, kept, rows, capital, quotes, check: testnetCheck(legs, account, position), impact: impactProblem(legs, quotes), xlmKept: runKeep(legs, account), liquidity }, open, earlier };
+  return { plan: { legs, kept, rows, capital, quotes, check: testnetCheck(legs, account, position, net.soroswap.network), xlmKept: runKeep(legs, account), liquidity }, open, earlier };
 }
 
-async function executeLeg(client, owner, leg, account, onSigned) {
+async function executeLeg(client, owner, leg, account, onSigned, limit) {
   if (leg.kind === "trustline") return leg.symbol in account.lines ? null : client.addUsdcTrustline(owner, leg.symbol, onSigned);
   if (leg.amountIn <= BigInt(0)) throw new Error("The leg amount is below one atomic unit.");
   const usdc = (amount) => fromUnits(amount, client.net.usdc.decimals);
@@ -198,8 +208,13 @@ async function executeLeg(client, owner, leg, account, onSigned) {
   if (leg.kind === "redeem") return client.exitAll(owner, onSigned);
   // Quoted again and built by the Soroswap API right before the signature; a
   // buy without a quote is not executed. A sell's built minimum must cover
-  // the USDC the plan counts on.
-  return client.swapExactIn(owner, leg.amountIn, leg.path, onSigned, leg.kind === "sell" ? leg.minOut : BigInt(0));
+  // the USDC the plan counts on, and the quote that is built must be within
+  // the run's price-impact limit (limit, bps), measured as before the run.
+  const accept = async ({ amountOut }) => {
+    const steep = impactProblem([leg], { [leg.key]: { impactBps: await impactOf(client, leg, amountOut) } }, client.net, limit);
+    if (steep) throw new Error(`${steep} This leg was not signed.`);
+  };
+  return client.swapExactIn(owner, leg.amountIn, leg.path, onSigned, leg.kind === "sell" ? leg.minOut : BigInt(0), accept);
 }
 
 // Run the legs that are not done, in order, stopping at the first failure or
@@ -207,11 +222,13 @@ async function executeLeg(client, owner, leg, account, onSigned) {
 // nor its trustline, and the other legs still run; a sell without a quote,
 // or any other quote failure (rate limit, API outage, missing key), stops the
 // run, because the buys spend its USDC. A swap whose fresh quote is above the
-// price impact limit stops the run before anything is signed. Before each leg the run stops when
+// price impact limit (impactLimit of limitBps) stops the run before anything
+// is signed, and the quote each swap is built from at its signature is held
+// to the same limit: one above it is not signed and stops the run. Before each leg the run stops when
 // it is no longer active (the panel left or the allocation changed) and refuses
 // while the store holds a record from outside this run. update(key, state)
 // records each leg's state.
-export async function runLegs({ client, owner, generatedAt, legs, states, store, update, active = () => true }) {
+export async function runLegs({ client, owner, generatedAt, legs, states, store, update, limitBps, active = () => true }) {
   const account = await client.readUsdcLine(owner);
   const pending = legs.filter((leg) => !DONE.has(states[leg.key]?.status));
   const unquoted = new Set(), impacts = {};
@@ -227,11 +244,12 @@ export async function runLegs({ client, owner, generatedAt, legs, states, store,
   }
   for (const leg of pending.filter((l) => l.kind === "trustline" && unquoted.has(l.symbol)))
     update(leg.key, { status: "unavailable", error: `not added: the USDC → ${leg.symbol} swap has no quote` });
-  const steep = impactProblem(pending, impacts);
+  const limit = impactLimit(client.net, limitBps);
+  const steep = impactProblem(pending, impacts, client.net, limit);
   if (steep) throw new Error(steep);
   const remaining = pending.filter((leg) => !((leg.kind === "swap" || leg.kind === "trustline") && unquoted.has(leg.symbol)));
   const position = remaining.some((leg) => VAULT_LEGS.has(leg.kind)) ? await client.readPosition(owner) : null;
-  const problem = testnetCheck(remaining, account, position);
+  const problem = testnetCheck(remaining, account, position, client.net.soroswap.network);
   if (problem) throw new Error(problem);
   for (const leg of remaining) {
     if (!active()) return false;
@@ -245,7 +263,7 @@ export async function runLegs({ client, owner, generatedAt, legs, states, store,
       update(leg.key, { status: "submitted", signed: record });
     };
     try {
-      const receipt = await executeLeg(client, owner, leg, account, onSigned);
+      const receipt = await executeLeg(client, owner, leg, account, onSigned, limit);
       if (record) store?.put(owner, { ...record, outcome: { status: "SUCCESS", receipt } });
       update(leg.key, receipt ? { status: "confirmed", receipt } : { status: "skipped" });
     } catch (err) {
@@ -300,7 +318,7 @@ function LiquidityStatus({ net, liquidity }) {
     const others = amounts.filter(([s]) => s !== 'USDC');
     return <span key={addition.tx_hash ?? i}>{i ? '; ' : ''}added {[...amounts.filter(([s]) => s === 'USDC'), ...others].map(([s, amount]) => `${tokenUnits(amount)} ${s}`).join(' + ')} to {[...others.map(([s]) => s), 'USDC'].join('/')} (tx <a href={`${net.explorerUrl}/tx/${addition.tx_hash}`} target="_blank" rel="noreferrer">{addition.tx_hash}</a>)</span>;
   });
-  const limit = `; the ${IMPACT_LIMIT_BPS / 100}% limit still applies.`;
+  const limit = `; the ${net.soroswap.impactLimitBps / 100}% limit still applies.`;
   const done = <>{realigned}{realigned.length && added.length ? '; ' : ''}{added}</>;
   const outcome = liquidity.status === 'ready' ? 'pools deep enough'
     : liquidity.status === 'topped_up' ? done
@@ -322,25 +340,30 @@ function tradeText(row, net) {
 }
 
 // Presentational: the rebalance table, the leg table, blocks, actions and receipts.
-export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepError, runError, running, storageOk, networkError, wrongAccount, onRun, onCheck, onCheckOpen, onAcknowledge }) {
+export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepError, runError, running, storageOk, networkError, wrongAccount, limitBps, limitText, onLimit, onRun, onCheck, onCheckOpen, onAcknowledge }) {
+  const testnet = net.soroswap.network === "testnet";
+  const { impactLimitBps, impactLimitMaxBps } = net.soroswap;
+  const limit = impactLimit(net, limitBps);
+  const impact = plan ? impactProblem(plan.legs, plan.quotes, net, limit) : null;
   const unknown = plan ? plan.legs.filter((leg) => states[leg.key]?.status === "unknown") : [];
   const started = plan ? plan.legs.some((leg) => states[leg.key]) : false;
   const finished = plan ? plan.legs.every((leg) => DONE.has(states[leg.key]?.status)) : false;
   const repeats = earlier.filter(({ result, acknowledged }) => !acknowledged && MAY_HAVE_EXECUTED.has(result.status));
-  const blocked = running || !plan || finished || !!plan.impact || open.length > 0 || unknown.length > 0 || repeats.length > 0 || !!networkError || wrongAccount;
+  const blocked = running || !plan || finished || !!impact || open.length > 0 || unknown.length > 0 || repeats.length > 0 || !!networkError || wrongAccount;
   // Shares bought here: this run's deposit confirmed, or an earlier allocation's deposit that succeeded.
   const deposited = (plan?.legs ?? []).some((leg) => leg.kind === "vault" && states[leg.key]?.status === "confirmed")
     || earlier.some(({ record, result }) => result.status === "SUCCESS" && record.leg?.startsWith("vault:"));
-  const contract = (leg) => VAULT_LEGS.has(leg.kind) ? net.vault : leg.kind === "trustline" ? net.assets[leg.symbol].classic : net.router;
+  const contract = (leg) => VAULT_LEGS.has(leg.kind) ? net.vault : leg.kind === "trustline" ? net.assets[leg.symbol].classic : net.soroswap.aggregator ?? net.router;
   return <section className="execution-routes">
-    <h4>Execution — Stellar testnet transactions signed by your wallet · test funds only</h4>
-    <p className="data-note">One transaction per leg, each signed in your wallet: trustlines for bought assets, the sells of the selected sources (Soroswap swaps to USDC, then the vault withdraw or redeem), then the buys (Soroswap swaps from USDC, then the vault deposit). Every swap is quoted and built by the Soroswap Aggregator API on its testnet Soroswap pools (each invokes the router {net.router}). Soroswap testnet pool quote; testnet prices are not market prices. A swap's minimum output is the API's minimum at {net.soroswap.slippageBps / 100}% slippage (a sell is signed only while that minimum covers the USDC the plan counts on) and the vault calls allow 0.5% against their previews. The testnet pools are shallow: a swap whose price impact against a one-unit reference quote is above {IMPACT_LIMIT_BPS / 100}% is not signed. Each swap is quoted and built again right before its signature and expires {API_TX_SECONDS} seconds after it is built; the other transactions expire after {DEADLINE_SECONDS} seconds.</p>
-    <p className="data-note">Before quoting, Etesia's quant service may add testnet liquidity from its own float (account etesia-liquidity) to the Soroswap pools at their current price, so that each swap's impact is at most 1%. When a pool's price is more than 1% off the oracle price against a swap, it first trades that pool back to the oracle price from the same float (a realign, at most 1,000 USDC a day for Builder runs).</p>
+    <h4>{testnet ? 'Execution — Stellar testnet transactions signed by your wallet · test funds only' : `Execution — ${net.label} transactions signed by your wallet`}</h4>
+    {testnet ? <p className="data-note">One transaction per leg, each signed in your wallet: trustlines for bought assets, the sells of the selected sources (Soroswap swaps to USDC, then the vault withdraw or redeem), then the buys (Soroswap swaps from USDC, then the vault deposit). Every swap is quoted and built by the Soroswap Aggregator API on its testnet Soroswap pools (each invokes the router {net.router}). Soroswap testnet pool quote; testnet prices are not market prices. A swap's minimum output is the API's minimum at {net.soroswap.slippageBps / 100}% slippage (a sell is signed only while that minimum covers the USDC the plan counts on) and the vault calls allow 0.5% against their previews. The testnet pools are shallow: a swap whose price impact against a one-unit reference quote is above {impactLimitBps / 100}% is not signed. Each swap is quoted and built again right before its signature and expires {API_TX_SECONDS} seconds after it is built; the other transactions expire after {DEADLINE_SECONDS} seconds.</p>
+      : <p className="data-note">One transaction per leg, each signed in your wallet: trustlines for bought assets, the sells of the selected sources (Soroswap swaps to USDC, then the vault withdraw or redeem), then the buys (Soroswap swaps from USDC, then the vault deposit). Every swap is quoted and built by the Soroswap Aggregator API over {net.soroswap.protocols.join(', ')} and invokes swap_exact_in on the aggregator {net.soroswap.aggregator}. The aggregator's fee is taken from the input and is inside the quoted output. A swap's minimum output is the API's minimum at {net.soroswap.slippageBps / 100}% slippage (a sell is signed only while that minimum covers the USDC the plan counts on) and the vault calls allow 0.5% against their previews. A swap whose price impact against a reference quote worth about {fromUnits(net.soroswap.referenceUsdc, net.usdc.decimals)} USDC is above the price-impact limit is not signed. Each swap is quoted and built again right before its signature and expires {API_TX_SECONDS} seconds after it is built; the other transactions expire after {DEADLINE_SECONDS} seconds.</p>}
+    {testnet && <p className="data-note">Before quoting, Etesia's quant service may add testnet liquidity from its own float (account etesia-liquidity) to the Soroswap pools at their current price, so that each swap's impact is at most 1%. When a pool's price is more than 1% off the oracle price against a swap, it first trades that pool back to the oracle price from the same float (a realign, at most 1,000 USDC a day for Builder runs).</p>}
     {!storageOk && <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>Browser storage is unavailable, so a reload cannot recover a transaction that is still pending. Check your account on the explorer (<a href={`${net.explorerUrl}/account/${owner}`} target="_blank" rel="noreferrer">{owner}</a>) before running again.</p>}
     {networkError && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{networkError}</p>}
     {wrongAccount && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>The connected account is not the one this allocation was built for. Rebuild it to execute.</p>}
     {prepError && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{prepError}</p>}
-    {!plan && !prepError && <p role="status" className="data-note">Reading the testnet account, pending transactions, testnet liquidity and Soroswap testnet quotes…</p>}
+    {!plan && !prepError && <p role="status" className="data-note">{testnet ? 'Reading the testnet account, pending transactions, testnet liquidity and Soroswap testnet quotes…' : 'Reading the account, pending transactions and Soroswap Aggregator API quotes…'}</p>}
     {open.map((record) => <div key={record.hash} role="alert" className="execution-quote">
       <strong>Pending transaction</strong>
       <span>{record.action} · <a href={`${net.explorerUrl}/tx/${record.hash}`} target="_blank" rel="noreferrer">{record.hash}</a></span>
@@ -353,7 +376,8 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
     {plan && <>
       {plan.liquidity && <LiquidityStatus net={net} liquidity={plan.liquidity} />}
       <div className="execution-quote-list" data-table="rebalance">
-        <div className="execution-quote"><strong>Rebalance — current vs target</strong><span className="data-note">The selected parts of your holdings, valued when built at Soroswap testnet spot rates (one-unit quotes) and the vault's share value, against the model targets of their value. Unselected holdings are untouched.</span></div>
+        <div className="execution-quote"><strong>Rebalance — current vs target</strong><span className="data-note">{testnet ? "The selected parts of your holdings, valued when built at Soroswap testnet spot rates (one-unit quotes) and the vault's share value, against the model targets of their value. Unselected holdings are untouched."
+          : "The selected parts of your holdings, valued when built at Soroswap Aggregator API reference rates and the vault's share value, against the model targets of their value. Unselected holdings are untouched."}</span></div>
         {plan.rows.map((row) => <div className="execution-quote" key={row.symbol} data-bucket={row.symbol}>
           <strong>{row.symbol}{standIn(row.symbol)}</strong>
           <span>Current {units(row.quantity, net.assets[row.symbol] ? 7 : SHARE_DECIMALS)} {net.assets[row.symbol] ? row.symbol : 'shares'} · {tokenUnits(row.current)} USDC → target {tokenUnits(row.target)} USDC</span>
@@ -361,7 +385,8 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
         </div>)}
       </div>
       {plan.check && <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>{plan.check}</p>}
-      {plan.impact && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{plan.impact}</p>}
+      {impactLimitMaxBps > impactLimitBps && <p className="data-note"><label>Price-impact limit (%) <input type="number" step="0.1" min="0.01" max={impactLimitMaxBps / 100} value={limitText} disabled={running} onChange={(e) => onLimit(e.target.value)} /></label> This run's limit is {limit / 100}%. A swap whose price impact is above it is not signed. Default {impactLimitBps / 100}%, at most {impactLimitMaxBps / 100}%.</p>}
+      {impact && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{impact}</p>}
       <div className="execution-quote-list">{plan.legs.map((leg, index) => {
         const quote = plan.quotes[leg.key], state = states[leg.key];
         const decimals = leg.kind === "vault" ? SHARE_DECIMALS : 7, unit = leg.kind === "vault" ? "shares" : leg.kind === "swap" ? leg.symbol : "USDC";
@@ -371,7 +396,7 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
           : leg.kind === "withdraw" ? `${tokenUnits(leg.amountIn)} USDC from the vault${leg.cap != null ? ` · capped at the vault's max withdraw ${tokenUnits(leg.cap)} USDC` : ''}`
           : `${tokenUnits(leg.amountIn)} USDC`;
         const output = leg.kind === "trustline" ? null : quote?.error ? `Unavailable · ${quote.error}` : quote ? `expected ${units(quote.amountOut, decimals)} ${unit} · minimum ${units(quote.minOut, decimals)} ${unit}${quote.budgeted != null ? ` · budgeted ${units(quote.budgeted, decimals)} ${unit}` : ''}${quote.impactBps != null ? ` · price impact ${percentText(quote.impactBps)}` : ''}` : 'Quoting…';
-        const note = leg.kind === "swap" || leg.kind === "sell" ? ' · Soroswap testnet pool quote; testnet prices are not market prices'
+        const note = leg.kind === "swap" || leg.kind === "sell" ? (testnet ? ' · Soroswap testnet pool quote; testnet prices are not market prices' : ' · Soroswap Aggregator API quote')
           : leg.kind === "vault" ? ' · shares from preview_deposit, read again at signing' : leg.kind === "redeem" ? ' · USDC from preview_redeem, read again at signing'
           : leg.kind === "withdraw" ? ' · exact USDC; shares burned bounded by preview_withdraw, read again at signing' : '';
         return <div className="execution-quote" key={leg.key} data-leg={leg.key} data-status={state?.status ?? "pending"}>
@@ -399,7 +424,7 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
 
 export default function TestnetExecution({ allocation, net, onFinished }) {
   const client = useMemo(() => vaultClient(net), [net]);
-  const [store] = useState(() => pendingStore());
+  const [store] = useState(() => pendingStore(undefined, net.soroswap.network === "testnet" ? STORE_KEY : `${STORE_KEY}.${net.soroswap.network}`));
   const address = useStellarWalletStore((s) => s.address);
   const networkError = useStellarWalletStore((s) => s.networkError);
   const [plan, setPlan] = useState(null);
@@ -409,6 +434,10 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
   const [prepError, setPrepError] = useState(null);
   const [runError, setRunError] = useState(null);
   const [running, setRunning] = useState(false);
+  // The price-impact limit field as typed, in %; the run's limit is impactLimit
+  // of it in bps (held under the network's ceiling), the default while it is empty.
+  const [limitText, setLimitText] = useState(String(net.soroswap.impactLimitBps / 100));
+  const limitBps = limitText === "" ? undefined : Number(limitText) * 100;
   // The allocation this panel shows, or null once it unmounts: a run stops when it changes.
   const live = useRef(null);
   const owner = allocation.owner;
@@ -435,7 +464,7 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
   const onRun = async () => {
     setRunning(true); setRunError(null);
     try {
-      await runLegs({ client, owner, generatedAt: allocation.generated_at, legs: plan.legs, states, store, update, active: () => live.current === allocation });
+      await runLegs({ client, owner, generatedAt: allocation.generated_at, legs: plan.legs, states, store, update, limitBps, active: () => live.current === allocation });
     } catch (err) {
       setRunError(client.vaultError(err));
     } finally {
@@ -465,5 +494,5 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
   };
 
   return <ExecutionPanel net={net} owner={owner} plan={plan} states={states} open={open} earlier={earlier} prepError={prepError} runError={runError} running={running}
-    storageOk={!!store} networkError={networkError} wrongAccount={address !== owner} onRun={onRun} onCheck={onCheck} onCheckOpen={onCheckOpen} onAcknowledge={onAcknowledge} />;
+    storageOk={!!store} networkError={networkError} wrongAccount={address !== owner} limitBps={limitBps} limitText={limitText} onLimit={setLimitText} onRun={onRun} onCheck={onCheck} onCheckOpen={onCheckOpen} onAcknowledge={onAcknowledge} />;
 }

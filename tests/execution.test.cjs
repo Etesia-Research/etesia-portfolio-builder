@@ -280,3 +280,43 @@ test("liquiditySwaps: sells at the asset amounts they sell, buys at the USDC the
   assert.deepEqual(h.liquiditySwaps(legsOf({ "etesia-tf": .975, usdc: .025 }).legs), []);
   assert.equal(h.TESTNET_CAPITAL_CAP, 1000000000n);
 });
+
+// ---------- Price impact reference on a mainnet network ----------
+// Built like tests/vaults.test.cjs builds its mainnet deployment, with the real mainnet USDC, the
+// Builder's own mainnet entries and Soroswap settings.
+const MAINNET_USDC = { contract: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75", issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN" };
+const fixtureManifest = JSON.parse(JSON.stringify(require("../data/testnet-manifest.json")).replaceAll(TESTNET.usdc.contract, MAINNET_USDC.contract).replaceAll(TESTNET.usdc.issuer, MAINNET_USDC.issuer));
+const MAINNET_NET = network.vaultNetwork({ ...fixtureManifest, passphrase: network.MAINNET.passphrase, network_epoch: "mainnet-fixture" },
+  { ...network.MAINNET, wallets: ["Freighter", "xBull"], rpcUrl: "https://rpc.mainnet.example", explorerUrl: "https://stellar.expert/explorer/public", faucetUrl: null, indexer: "vaults/mainnet-fixture", soroswap: network.OWN_MAINNET.soroswap },
+  { xlm: "XLM", ...network.OWN_MAINNET.markets }, network.OWN_MAINNET.assets);
+
+test("referenceIn on mainnet: a buy of 500 USDC is referenced at 10 USDC, one of 5 USDC at itself, a sell at its amount worth 10 USDC by its quote, never at 0", () => {
+  const { referenceIn } = harness();
+  assert.equal(referenceIn(MAINNET_NET, 5000000000n, 5000000000n), 100000000n);
+  assert.equal(referenceIn(MAINNET_NET, 50000000n, 50000000n), 50000000n);
+  // 0.0033355 ETH quoted at 493.0760605 USDC: referenced at 0.0067646 ETH.
+  assert.equal(referenceIn(MAINNET_NET, 3335500n, 4930760605n), 3335500n * 100000000n / 4930760605n);
+  assert.equal(referenceIn(MAINNET_NET, 66710n, 99268572n), 66710n); // worth less than 10 USDC: itself
+  assert.equal(referenceIn(MAINNET_NET, 1n, 1000000000000n), 1n);
+  // On testnet, one whole unit or the swap's amount if smaller.
+  assert.deepEqual([referenceIn(TESTNET, 99500n, 4867540000n), referenceIn(TESTNET, 99999999n, 1n)], [99500n, 10000000n]);
+});
+
+test("the recorded mainnet quotes: each swap's price impact against the 10-USDC quote of the same product and direction is the recorded one", () => {
+  const { priceImpactBps, referenceIn } = harness();
+  const { rows } = require("./fixtures/mainnet-route-read.json");
+  const checked = rows.filter((row) => row.sizeUsdc !== 10).map(({ symbol, direction, sizeUsdc, impactBps, quote }) => {
+    const ref = rows.find((r) => r.symbol === symbol && r.direction === direction && r.sizeUsdc === 10).quote;
+    const [asset, usdc] = [MAINNET_NET.assets[symbol].address, MAINNET_NET.usdc.contract];
+    assert.deepEqual([quote.assetIn, quote.assetOut], direction === "buy" ? [usdc, asset] : [asset, usdc], `${symbol} ${direction}`);
+    // A buy's reference is the recorded 10-USDC quote itself.
+    if (direction === "buy") assert.equal(referenceIn(MAINNET_NET, BigInt(quote.amountIn), BigInt(quote.amountIn)), BigInt(ref.amountIn));
+    assert.equal(priceImpactBps(BigInt(quote.amountIn), BigInt(quote.amountOut), BigInt(ref.amountIn), BigInt(ref.amountOut)), impactBps, `${symbol} ${direction} ${sizeUsdc}`);
+    return `${symbol} ${direction} ${sizeUsdc}`;
+  });
+  assert.equal(checked.length, 10); // the four products both ways at 500 USDC, and the two router quotes
+});
+
+test("an allocation holding a product without a market on the network names the network in its refusal", () => {
+  assert.throws(() => harness().testnetLegs(usdcOnly({ xlm: .5, aqua: .475, usdc: .025 }, 1000000000n), MAINNET_NET), /^Error: Not selectable on Stellar mainnet: AQUA \(no Soroswap mainnet market\)\.$/);
+});

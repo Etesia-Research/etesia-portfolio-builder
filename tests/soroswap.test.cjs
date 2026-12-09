@@ -17,15 +17,18 @@ function load(file, imports = {}, globals = {}) {
   new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? require(name), module, module.exports, ...Object.values(globals));
   return module.exports;
 }
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require("../data/testnet-manifest.json") });
-const { TESTNET } = network;
+const testnetManifest = require("../data/testnet-manifest.json");
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest });
+const { MAINNET, TESTNET, OWN_MAINNET } = network;
+// The registry as deployed: testnet only.
+const registry = load("lib/vaults.ts", { "@/lib/network": network });
 const [USDC, XLM] = [TESTNET.usdc.contract, TESTNET.assets.XLM.address];
 const OWNER = sdk.Keypair.random().publicKey();
 const KEY = "sk_private-test-key";
 
-function route({ replies = [], key = KEY } = {}) {
+function route({ replies = [], key = KEY, vaults = registry } = {}) {
   const calls = [];
-  const mod = load("app/api/soroswap/[step]/route.ts", { "@/lib/network": network }, {
+  const mod = load("app/api/soroswap/[step]/route.ts", { "@/lib/network": network, "@/lib/vaults": vaults }, {
     process: { env: key ? { SOROSWAP_API_KEY: key } : {} },
     fetch: async (url, options) => {
       calls.push({ url: String(url), options, body: JSON.parse(options.body) });
@@ -135,4 +138,69 @@ test("the API's status codes pass through: 428 with actionData, 429 with Retry-A
   assert.deepEqual([none.status, JSON.parse(none.text).message], [400, "No path found"]);
   assert.equal((await r.post("quote", { network: "testnet", assetIn: USDC, assetOut: XLM, amount: "1" })).status, 504);
   assert.equal((await r.post("quote", { network: "testnet", assetIn: USDC, assetOut: XLM, amount: "1" })).status, 502);
+});
+
+// A mainnet fixture deployment: the testnet manifest on the mainnet passphrase
+// with the real mainnet USDC, plus the Builder's own mainnet entries.
+const MAINNET_USDC = { contract: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75", issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN" };
+const fixtureManifest = { ...JSON.parse(JSON.stringify(testnetManifest).replaceAll(TESTNET.usdc.contract, MAINNET_USDC.contract).replaceAll(TESTNET.usdc.issuer, MAINNET_USDC.issuer)),
+  passphrase: MAINNET.passphrase };
+const MAINNET_NET = network.vaultNetwork(fixtureManifest, { ...MAINNET, wallets: ["Freighter", "xBull"], rpcUrl: "https://rpc.mainnet.example", explorerUrl: "https://stellar.expert/explorer/public",
+  faucetUrl: null, indexer: "vaults/mainnet-fixture", soroswap: OWN_MAINNET.soroswap }, { xlm: "XLM", ...OWN_MAINNET.markets }, OWN_MAINNET.assets);
+const withMainnet = { VAULTS: [{ networks: { mainnet: MAINNET_NET, testnet: TESTNET } }] };
+const RECORDED = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/mainnet-route-read.json"), "utf8")).rows;
+const BTC = OWN_MAINNET.assets.find((asset) => asset.symbol === "BTC").address;
+
+test("on mainnet, quote forwards the four Soroban venues at 0.5% slippage for a Builder-own asset", async () => {
+  const r = route({ vaults: withMainnet, replies: [{ status: 200, body: {} }] });
+  const answer = await r.post("quote", { network: "mainnet", assetIn: MAINNET_USDC.contract, assetOut: BTC, amount: "100000000", protocols: ["sdex", "curve"], slippageBps: 5000 });
+  assert.equal(answer.status, 200);
+  assert.equal(r.calls[0].url, "https://api.soroswap.finance/quote?network=mainnet");
+  assert.deepEqual(r.calls[0].body, { assetIn: MAINNET_USDC.contract, assetOut: BTC, amount: "100000000", tradeType: "EXACT_IN", protocols: ["soroswap", "aqua", "sushi", "comet"], slippageBps: 50 });
+});
+
+test("on mainnet, every recorded aggregator and router quote is built unchanged", async () => {
+  assert.equal(RECORDED.filter((row) => row.quote.platform === "router").length, 2);
+  const r = route({ vaults: withMainnet, replies: RECORDED.map(() => ({ status: 201, body: { xdr: "AAAA" } })) });
+  for (const [i, { quote }] of RECORDED.entries()) {
+    const answer = await r.post("build", { network: "mainnet", quote, from: OWNER });
+    assert.equal(answer.status, 201, answer.text);
+    assert.equal(r.calls[i].url, "https://api.soroswap.finance/quote/build?network=mainnet");
+    assert.deepEqual(r.calls[i].body, { quote, from: OWNER });
+  }
+});
+
+test("on mainnet, build refuses a quote off the four venues, fee or minimum before any Soroswap call", async () => {
+  const r = route({ vaults: withMainnet });
+  // BTC bought for 500 USDC: two routes, aqua and sushi, of two and three hops.
+  const base = RECORDED.find((row) => row.symbol === "BTC" && row.direction === "buy" && row.sizeUsdc === 500).quote;
+  const raw = base.rawTrade, [first, ...rest] = raw.distribution, [plan, ...plans] = base.routePlan;
+  const part = (changed) => ({ ...base, rawTrade: { ...raw, distribution: [{ ...first, ...changed }, ...rest] } });
+  const below = (amount) => String(BigInt(amount) - BigInt(1));
+  const { hops: _, ...noHops } = first;
+  const tampered = [
+    ...["sdex", "curve", "phoenix"].flatMap((venue) => [
+      part({ hops: [{ ...first.hops[0], protocol: venue }, ...first.hops.slice(1)] }),
+      part({ protocol_id: venue }),
+      { ...base, routePlan: [{ ...plan, swapInfo: { ...plan.swapInfo, protocol: venue } }, ...plans] },
+    ]),
+    { ...base, platform: "sdex" },
+    { ...base, gaslessTrustline: "create" },
+    { ...base, otherAmountThreshold: "1", rawTrade: { ...raw, amountOutMin: "1" } },
+    { ...base, otherAmountThreshold: below(base.otherAmountThreshold), rawTrade: { ...raw, amountOutMin: below(base.otherAmountThreshold) } },
+    { ...base, rawTrade: { ...raw, amountOutMin: below(raw.amountOutMin) } },
+    { ...base, rawTrade: { ...raw, amountIn: String(BigInt(base.amountIn) + BigInt(1)) } },
+    { ...base, rawTrade: { ...raw, distribution: [noHops, ...rest] } },
+    part({ hops: [] }),
+    { ...base, assetOut: "CAUIKL3IYGMERDRUN6YSCLWVAKIFG5Q4YJHUKM4S4NJZQIA3BAS6OJPK" },
+  ];
+  for (const quote of tampered) {
+    const answer = await r.post("build", { network: "mainnet", quote, from: OWNER });
+    assert.equal(answer.status, 400, JSON.stringify(quote));
+    assert.match(JSON.parse(answer.text).error, /aggregator or router quote|route only through soroswap, aqua, sushi, comet|minimum must be the API's at 0\.5% slippage|manifest assets/);
+  }
+  assert.equal(r.calls.length, 0);
+  // The platform message names the accepted platforms of each network.
+  assert.equal(JSON.parse((await r.post("build", { network: "mainnet", quote: { ...base, platform: "sdex" }, from: OWNER })).text).error, "quote must be a Soroswap aggregator or router quote");
+  assert.equal(JSON.parse((await r.post("build", { network: "testnet", quote: { ...QUOTE, platform: "aggregator" }, from: OWNER })).text).error, "quote must be a Soroswap router quote");
 });
