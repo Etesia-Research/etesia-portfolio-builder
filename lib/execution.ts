@@ -165,7 +165,7 @@ export type Leg = {
 export function testnetLegs(allocation: Sourced, net: VaultNetworkConfig, sold: Record<string, bigint> = {}) {
   const positions = Object.entries(allocation.positions ?? {}).filter(([, p]) => p.allocation_fraction > 0);
   const blocked = positions.map(([id]) => id).filter((id) => !testnetSelectable(id, net));
-  if (blocked.length) throw new Error(`Not selectable on ${net.label}: ${blocked.map((id) => baseId(id).toUpperCase()).join(", ")} (no Soroswap testnet market).`);
+  if (blocked.length) throw new Error(`Not selectable on ${net.label}: ${blocked.map((id) => baseId(id).toUpperCase()).join(", ")} (no Soroswap ${net.soroswap.network} market).`);
   const plan = rebalance(allocation, (id) => {
     const base = baseId(id);
     return base === "usdc" ? "USDC" : net.markets[base] ?? base.toUpperCase();
@@ -197,12 +197,30 @@ export function liquiditySwaps(legs: Leg[]) {
   return legs.filter((l) => l.kind === "sell" || l.kind === "swap").map((l) => ({ asset_in: l.path[0], asset_out: l.path[1], amount_in: String(l.amountIn) }));
 }
 
-// Price impact guard. A swap's reference rate is a Soroswap API quote of one
-// whole unit (or of the swap's amount, if smaller) of the same pair and
-// direction. The pool fee is in both quotes, so their ratio isolates the
-// price impact. The testnet pools are shallow: a swap above the limit is not signed.
-export const IMPACT_LIMIT_BPS = 200;
-export const referenceIn = (amount: bigint) => amount < SCALE ? amount : SCALE;
+// Price impact guard. A swap's reference rate is a Soroswap API quote of the
+// same pair and direction: on a network with net.soroswap.referenceUsdc, one
+// worth about that much USDC (or the swap itself, if worth less), so a sell of
+// less than one unit is still measured; otherwise one whole unit (or the
+// swap's amount, if smaller). The fees are in both quotes, so their ratio
+// isolates the price impact. A swap above the run's limit is not signed.
+
+// The run's limit in bps: chosen, rounded and held between 1 and the network's
+// ceiling, where the ceiling is above the default; the default otherwise.
+export function impactLimit(net: VaultNetworkConfig, chosen?: number): number {
+  const { impactLimitBps, impactLimitMaxBps } = net.soroswap;
+  if (chosen == null || !Number.isFinite(chosen) || impactLimitMaxBps <= impactLimitBps) return impactLimitBps;
+  return Math.min(Math.max(Math.round(chosen), 1), impactLimitMaxBps);
+}
+
+// The input of a swap's reference quote. usdc: the swap's USDC side in units
+// (what a buy spends, what a sell is quoted to return).
+export function referenceIn(net: VaultNetworkConfig, amountIn: bigint, usdc: bigint): bigint {
+  const reference = net.soroswap.referenceUsdc;
+  if (reference == null) return amountIn < SCALE ? amountIn : SCALE;
+  if (usdc <= reference) return amountIn;
+  const scaled = amountIn * reference / usdc;
+  return scaled > BigInt(0) ? scaled : BigInt(1);
+}
 
 // 1 − (amountOut / amountIn) / (refOut / refIn) in basis points, rounded up;
 // 0 when the swap does at least as well as its reference.

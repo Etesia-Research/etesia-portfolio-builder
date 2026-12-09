@@ -482,3 +482,136 @@ test("a re-simulated vault call rebuilds the arguments with a fresh deadline and
   assert.ok(deposits[1].args[5] > deposits[0].args[5]);
   assert.deepEqual(deposits.map(c => c.args[4]), [BigInt(995000), BigInt(995000)]);
 });
+
+// Mainnet swaps on a fixture network: the testnet manifest on the mainnet
+// passphrase with the real mainnet USDC, plus the Builder's own mainnet entries
+// and Soroswap settings. Quotes are the recorded mainnet route read.
+const MAINNET_USDC = { contract: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75", issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN" };
+const fixtureManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8").replaceAll(TESTNET.usdc.contract, MAINNET_USDC.contract).replaceAll(TESTNET.usdc.issuer, MAINNET_USDC.issuer));
+const MAINNET_NET = network.vaultNetwork({ ...fixtureManifest, passphrase: network.MAINNET.passphrase },
+  { ...network.MAINNET, wallets: ["Freighter", "xBull"], rpcUrl: "https://rpc.mainnet.example", explorerUrl: "https://stellar.expert/explorer/public", faucetUrl: null,
+    indexer: "vaults/mainnet-fixture", soroswap: network.OWN_MAINNET.soroswap }, { xlm: "XLM", ...network.OWN_MAINNET.markets }, network.OWN_MAINNET.assets);
+const AGGREGATOR = network.OWN_MAINNET.soroswap.aggregator;
+const ROUTE_READ = JSON.parse(fs.readFileSync(path.join(root, "tests/fixtures/mainnet-route-read.json"), "utf8")).rows;
+// A recorded mainnet /quote answer: an "aggregator" quote, or one the API labels "router".
+const mainnetQuote = (symbol, direction, sizeUsdc) => ({ status: 201, body: ROUTE_READ.find(r => r.symbol === symbol && r.direction === direction && r.sizeUsdc === sizeUsdc).quote });
+const scAddress = (contract) => sdk.Address.fromString(contract).toScVal();
+const VARIANTS = { soroswap: "Soroswap", aqua: "Aqua", sushi: "Sushi", comet: "Comet", curve: "Curve", phoenix: "Phoenix" };
+const hopOf = ({ protocol, poolId, tokenIn, tokenOut }) => sdk.xdr.ScVal.scvVec([sdk.nativeToScVal(VARIANTS[protocol], { type: "symbol" }),
+  sdk.nativeToScVal({ pool: sdk.Address.fromString(poolId), token_in: sdk.Address.fromString(tokenIn), token_out: sdk.Address.fromString(tokenOut) })]);
+const routesOf = (distribution) => sdk.xdr.ScVal.scvVec(distribution.map(d => sdk.nativeToScVal({ amount_in: i128(d.share), hops: sdk.xdr.ScVal.scvVec(d.hops.map(hopOf)) })));
+const invocation = (contract, fn, args, subs) => new sdk.xdr.SorobanAuthorizedInvocation({ subInvocations: subs,
+  function: sdk.xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(new sdk.xdr.InvokeContractArgs({ contractAddress: sdk.Address.fromString(contract).toScAddress(), functionName: fn, args })) });
+const sourceEntry = (rootInvocation) => new sdk.xdr.SorobanAuthorizationEntry({ credentials: sdk.xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation });
+// A /quote/build answer as decoded on mainnet: one invokeHostFunction calling the
+// aggregator's swap_exact_in with seven arguments (routes from the quote's
+// distribution), and one source-account authorization entry for that call with
+// the transfer of amount_in of token_in to the aggregator below it. args edits
+// the seven arguments; auth replaces the entries, given the builders of their parts.
+function mainnetBuiltOf(quote, { user = OWNER, source = OWNER, contract = AGGREGATOR, fn = "swap_exact_in", tokenIn = quote.assetIn, tokenOut = quote.assetOut, amountIn = BigInt(quote.amountIn),
+  minOut = BigInt(quote.otherAmountThreshold), distribution = quote.rawTrade.distribution, args = (a) => a, auth, extraOp = false, fee = "107256", timeout = 180 } = {}) {
+  const partner = sdk.nativeToScVal({ bps: sdk.nativeToScVal(0, { type: "u32" }), id: sdk.nativeToScVal("partner01", { type: "symbol" }) });
+  const seven = args([scAddress(user), scAddress(tokenIn), i128(amountIn), scAddress(tokenOut), i128(minOut), routesOf(distribution), partner]);
+  const transfer = ({ to = AGGREGATOR, amount = amountIn, token = tokenIn, subs = [] } = {}) => invocation(token, "transfer", [scAddress(user), scAddress(to), i128(amount)], subs);
+  const rootOf = ({ on = contract, name = fn, rootArgs = seven, subs = [transfer()] } = {}) => invocation(on, name, rootArgs, subs);
+  const entries = auth ? auth({ rootOf, transfer, seven, amountIn, minOut }) : [sourceEntry(rootOf())];
+  const builder = new sdk.TransactionBuilder(new sdk.Account(source, "1"), { fee, networkPassphrase: MAINNET_NET.passphrase })
+    .addOperation(sdk.Operation.invokeContractFunction({ contract, function: fn, args: seven, auth: entries }));
+  if (extraOp) builder.addOperation(sdk.Operation.payment({ destination: sdk.Keypair.random().publicKey(), asset: sdk.Asset.native(), amount: "1" }));
+  const tx = (Array.isArray(timeout) ? builder.setTimebounds(...timeout) : builder.setTimeout(timeout)).build();
+  return { status: 201, body: { xdr: tx.toXDR(), action: "SIGN_TRANSACTION" } };
+}
+const mainnetSwap = (quote, build) => harness({ api: [quote, mainnetBuiltOf(quote.body, build)], polls: [{ status: "SUCCESS", ledger: 90, returnValue: i128(quote.body.amountOut) }] }, MAINNET_NET);
+
+test("swapExactIn on mainnet quotes, builds with the quote unchanged, signs the built XDR as is on the mainnet passphrase and returns the delivered amount", async () => {
+  const BTC = MAINNET_NET.assets.BTC.address, EURC = MAINNET_NET.assets.EURC.address;
+  assert.equal(MAINNET_NET.usdc.contract, MAINNET_USDC.contract);
+  const platforms = [];
+  for (const [quote, path, returned] of [[mainnetQuote("BTC", "buy", 10), [MAINNET_USDC.contract, BTC], "0.0001998 BTC"],
+    [mainnetQuote("EURC", "sell", 250), [EURC, MAINNET_USDC.contract], "248.4787233 USDC"], [mainnetQuote("EURC", "buy", 10000), [MAINNET_USDC.contract, EURC], "8885.9850367 EURC"]]) {
+    const built = mainnetBuiltOf(quote.body);
+    const h = harness({ api: [quote, built], polls: [{ status: "SUCCESS", ledger: 90, returnValue: i128(quote.body.amountOut) }] }, MAINNET_NET);
+    const receipt = await h.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), path);
+    platforms.push(quote.body.platform);
+    assert.deepEqual(h.calls.api.map(c => c.body), [{ network: "mainnet", assetIn: path[0], assetOut: path[1], amount: quote.body.amountIn }, { network: "mainnet", quote: quote.body, from: OWNER }]);
+    assert.equal(h.calls.prepared, 0);
+    assert.deepEqual(h.calls.signedXdr, [built.body.xdr]);
+    assert.deepEqual(h.calls.passphrases, [sdk.Networks.PUBLIC]);
+    assert.deepEqual(h.calls.networks, [sdk.Networks.PUBLIC]);
+    assert.deepEqual([receipt.hash, receipt.returned], [h.calls.hashes[0], returned], quote.body.platform);
+  }
+  assert.deepEqual(platforms, ["aggregator", "router", "router"]);
+  await assert.rejects(harness({ api: [{ status: 400, body: { message: "No path found" } }] }, MAINNET_NET).vault.quoteSwap(BigInt(1), [MAINNET_USDC.contract, BTC]),
+    /No Soroswap mainnet quote for USDC → BTC: Soroswap API 400: No path found/);
+});
+
+test("a built mainnet transaction that is not the quoted swap_exact_in on the aggregator is never signed", async () => {
+  const quote = mainnetQuote("BTC", "buy", 10);
+  const { assetIn, assetOut } = quote.body;
+  const other = sdk.Keypair.random().publicKey();
+  const now = Math.floor(Date.now() / 1000);
+  const single = (protocol) => [{ share: quote.body.rawTrade.amountIn, hops: [{ protocol, poolId: AGGREGATOR, tokenIn: assetIn, tokenOut: assetOut }] }];
+  const addressCredentials = sdk.xdr.SorobanCredentials.sorobanCredentialsAddress(new sdk.xdr.SorobanAddressCredentials({ address: sdk.Address.fromString(OWNER).toScAddress(), nonce: 1n, signatureExpirationLedger: 100, signature: sdk.xdr.ScVal.scvVoid() }));
+  const cases = {
+    "deprecated aggregator": { contract: "CAYP3UWLJM7ZPTUKL6R6BFGTRWLZ46LRKOXTERI2K6BIJAWGYY62TXTO" }, "manifest router": { contract: MAINNET_NET.router },
+    "swap_exact_out": { fn: "swap_exact_out" }, "another user": { user: other }, "another source": { source: other },
+    "another token_in": { tokenIn: MAINNET_NET.assets.ETH.address }, "another token_out": { tokenOut: MAINNET_NET.assets.ETH.address },
+    "another amount_in": { amountIn: BigInt(quote.body.amountIn) - 1n }, "min_out lowered by one": { minOut: BigInt(quote.body.otherAmountThreshold) - 1n },
+    "six arguments": { args: (a) => a.slice(0, 6) }, "eight arguments": { args: (a) => [...a, i128(1)] },
+    "empty routes": { distribution: [] }, "a route without hops": { distribution: [{ share: quote.body.rawTrade.amountIn, hops: [] }] },
+    "a Curve hop": { distribution: single("curve") }, "a Phoenix hop": { distribution: single("phoenix") }, "two operations": { extraOp: true },
+    // Malformed routes are refused, not thrown on.
+    "routes that are not routes": { args: (a) => a.with(5, sdk.nativeToScVal([1, 2])) },
+    "a hop that is not a Hop variant": { args: (a) => a.with(5, sdk.nativeToScVal([{ amount_in: i128(1), hops: sdk.nativeToScVal([sdk.Address.fromString(AGGREGATOR)]) }])) },
+    "no authorization entry": { auth: () => [] }, "two entries": { auth: ({ rootOf }) => [sourceEntry(rootOf()), sourceEntry(rootOf())] },
+    "address credentials": { auth: ({ rootOf }) => [new sdk.xdr.SorobanAuthorizationEntry({ credentials: addressCredentials, rootInvocation: rootOf() })] },
+    "root on another contract": { auth: ({ rootOf }) => [sourceEntry(rootOf({ on: MAINNET_NET.router }))] },
+    "root on another function": { auth: ({ rootOf }) => [sourceEntry(rootOf({ name: "swap_exact_out" }))] },
+    "a lower min_out in the authorization only": { auth: ({ rootOf, seven, minOut }) => [sourceEntry(rootOf({ rootArgs: seven.with(4, i128(minOut - 1n)) }))] },
+    "no sub-invocation": { auth: ({ rootOf }) => [sourceEntry(rootOf({ subs: [] }))] },
+    "a second transfer to another account": { auth: ({ rootOf, transfer }) => [sourceEntry(rootOf({ subs: [transfer(), transfer({ to: other })] }))] },
+    "a transfer to another recipient": { auth: ({ rootOf, transfer }) => [sourceEntry(rootOf({ subs: [transfer({ to: other })] }))] },
+    "a transfer of a larger amount": { auth: ({ rootOf, transfer, amountIn }) => [sourceEntry(rootOf({ subs: [transfer({ amount: amountIn + 1n })] }))] },
+    "a transfer on another token": { auth: ({ rootOf, transfer }) => [sourceEntry(rootOf({ subs: [transfer({ token: assetOut })] }))] },
+    "a nested sub-invocation": { auth: ({ rootOf, transfer }) => [sourceEntry(rootOf({ subs: [transfer({ subs: [transfer({ to: other })] })] }))] },
+    "no time bound": { timeout: 0 }, "a time bound past the window": { timeout: 600 }, "an expired time bound": { timeout: [0, now - 1] }, "a fee above the cap": { fee: "10000001" },
+  };
+  for (const [label, build] of Object.entries(cases)) {
+    const h = mainnetSwap(quote, build);
+    await assert.rejects(h.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), [assetIn, assetOut]),
+      (err) => err.message === "The Soroswap API built a transaction that is not the quoted swap on the network's aggregator. Nothing was signed.", label);
+    assert.equal(h.calls.signed, 0, label);
+  }
+  // The testnet-style build, the router's swap_exact_tokens_for_tokens, is refused too.
+  const r = harness({ api: [quote, builtOf({ amountIn: BigInt(quote.body.amountIn), minOut: BigInt(quote.body.otherAmountThreshold), path: [assetIn, assetOut], contract: MAINNET_NET.router })] }, MAINNET_NET);
+  await assert.rejects(r.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), [assetIn, assetOut]), /not the quoted swap on the network's aggregator\. Nothing was signed/);
+  assert.equal(r.calls.signed, 0);
+});
+
+test("a built mainnet swap at the limits is signed: the full window, a fee at the cap, hops on all four venues, two routes", async () => {
+  const quote = mainnetQuote("BTC", "buy", 10);
+  const { assetIn, assetOut } = quote.body;
+  const [ETH, XLM_] = [MAINNET_NET.assets.ETH.address, MAINNET_NET.assets.XLM.address];
+  const pool = sdk.StrKey.encodeContract(Buffer.alloc(32, 3));
+  const half = String(BigInt(quote.body.rawTrade.amountIn) / 2n);
+  const venues = [{ share: half, hops: [{ protocol: "soroswap", poolId: pool, tokenIn: assetIn, tokenOut: XLM_ }, { protocol: "aqua", poolId: pool, tokenIn: XLM_, tokenOut: assetOut }] },
+    { share: half, hops: [{ protocol: "sushi", poolId: pool, tokenIn: assetIn, tokenOut: ETH }, { protocol: "comet", poolId: pool, tokenIn: ETH, tokenOut: assetOut }] }];
+  for (const build of [{ timeout: 210 }, { fee: "10000000" }, { distribution: venues }, { distribution: mainnetQuote("BTC", "buy", 500).body.rawTrade.distribution }]) {
+    const h = mainnetSwap(quote, build);
+    await h.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), [assetIn, assetOut]);
+    assert.equal(h.calls.signed, 1, Object.keys(build)[0]);
+  }
+});
+
+test("an aggregator failure is reported with the aggregator's wording and address, not as a vault or router error", async () => {
+  const { vault } = harness({}, MAINNET_NET);
+  const simulated = (code) => `HostError: Error(Contract, #${code})\n   0: [Diagnostic Event] contract:${AGGREGATOR}, topics:[error, Error(Contract, #${code})], data:["failing with contract error", ${code}]`;
+  assert.equal(vault.vaultError(new Error(simulated(7))), `The price moved beyond the 0.5% minimum between the quote and execution. Quote again and retry. (aggregator ${AGGREGATOR} error 7)`);
+  assert.equal(vault.vaultError(new Error(simulated(1))), `Swaps are paused on the Soroswap aggregator. (aggregator ${AGGREGATOR} error 1)`);
+  assert.equal(vault.vaultError(new Error(simulated(6))), `The Soroswap aggregator rejected the swap. (aggregator ${AGGREGATOR} error 6)`);
+  for (const code of [2, 5]) assert.ok(vault.AGGREGATOR_ERRORS[code]);
+  const quote = mainnetQuote("BTC", "buy", 10);
+  const h = harness({ api: [quote, mainnetBuiltOf(quote.body)], polls: [{ status: "FAILED", resultXdr: trapped, diagnosticEventsXdr: [failingEvent(AGGREGATOR, 7)] }] }, MAINNET_NET);
+  await assert.rejects(h.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), [quote.body.assetIn, quote.body.assetOut]),
+    (err) => err.message === `${h.vault.AGGREGATOR_ERRORS[7]} (aggregator ${AGGREGATOR} error 7) Transaction ${h.calls.hashes[0]} failed onchain; only the fee was charged.`);
+});

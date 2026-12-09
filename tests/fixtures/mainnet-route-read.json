@@ -1,0 +1,1648 @@
+{
+ "note": "Mainnet quotes of the four Builder products that the vault does not hold, observed through the Soroswap API (POST /quote, read-only; protocols soroswap, aqua, sushi, comet; 0.5% slippage). The API reports no ledger on a quote. Each row is the API response unchanged; impactBps is its price impact against the 10-USDC quote of the same product and direction (0 for that quote itself). The two last rows are quotes the API labels router.",
+ "protocols": [
+  "soroswap",
+  "aqua",
+  "sushi",
+  "comet"
+ ],
+ "slippageBps": 50,
+ "rows": [
+  {
+   "symbol": "ETH",
+   "direction": "buy",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+    "tradeType": "EXACT_IN",
+    "amountIn": "100000000",
+    "amountOut": "66711",
+    "otherAmountThreshold": "66377",
+    "priceImpactPct": "0.02",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "99900000",
+     "amountOutMin": "66377",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CCZC4HGM2BW7TIIS4KBDQEZX67DFZLOL6TZXGUGD6SJZS6IJ5JUAEZZR"
+       ],
+       "poolHashes": [
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+       ],
+       "hops": [
+        {
+         "poolId": "CCZC4HGM2BW7TIIS4KBDQEZX67DFZLOL6TZXGUGD6SJZS6IJ5JUAEZZR",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+         "amountIn": "99900000",
+         "amountOut": "66711",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "99900000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "ETH",
+   "direction": "buy",
+   "sizeUsdc": 500,
+   "impactBps": 71,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+    "tradeType": "EXACT_IN",
+    "amountIn": "5000000000",
+    "amountOut": "3312004",
+    "otherAmountThreshold": "3295443",
+    "priceImpactPct": "0.67",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF"
+       ]
+      },
+      "percent": "65.00"
+     },
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF"
+       ]
+      },
+      "percent": "35.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "4995000000",
+     "amountOutMin": "3295443",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF"
+       ],
+       "parts": 7,
+       "is_exact_in": true,
+       "poolIds": [
+        "CCZC4HGM2BW7TIIS4KBDQEZX67DFZLOL6TZXGUGD6SJZS6IJ5JUAEZZR"
+       ],
+       "poolHashes": [
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+       ],
+       "hops": [
+        {
+         "poolId": "CCZC4HGM2BW7TIIS4KBDQEZX67DFZLOL6TZXGUGD6SJZS6IJ5JUAEZZR",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+         "amountIn": "3246750000",
+         "amountOut": "2155485",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "3246750000"
+      },
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF"
+       ],
+       "parts": 3,
+       "is_exact_in": true,
+       "poolIds": [
+        "CDD3OQDUVL3ITL4ZJF27WVSO65PFEQQ5AOHEUPUHC7YNL7VUYM4QRLZ5",
+        "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF",
+        "CDOGKTAHIINHYDL3BUYDVKIQDDJI35IBMLOUHC3AZC6FNJFT5ZC7BYDJ"
+       ],
+       "poolHashes": [
+        "9aa909ed9ca09013f321ae6da945b2826fdce43e49429dcb282addb33a463257",
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e",
+        "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+       ],
+       "hops": [
+        {
+         "poolId": "CDD3OQDUVL3ITL4ZJF27WVSO65PFEQQ5AOHEUPUHC7YNL7VUYM4QRLZ5",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "1748250000",
+         "amountOut": "1758281383",
+         "feeBps": 10,
+         "poolHash": "9aa909ed9ca09013f321ae6da945b2826fdce43e49429dcb282addb33a463257"
+        },
+        {
+         "poolId": "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "amountIn": "1758281383",
+         "amountOut": "34704",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        },
+        {
+         "poolId": "CDOGKTAHIINHYDL3BUYDVKIQDDJI35IBMLOUHC3AZC6FNJFT5ZC7BYDJ",
+         "protocol": "aqua",
+         "tokenIn": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "tokenOut": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+         "amountIn": "34704",
+         "amountOut": "1156519",
+         "feeBps": 10,
+         "poolHash": "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+        }
+       ],
+       "share": "1748250000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "ETH",
+   "direction": "sell",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "66710",
+    "amountOut": "99268572",
+    "otherAmountThreshold": "98772229",
+    "priceImpactPct": "0.07",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "66644",
+     "amountOutMin": "98772229",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CARBT6Z25NNE7PD24BFXXXMSRYZUGFA5RHI23PMSIXBUVJZQLS56HJLP",
+        "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM"
+       ],
+       "poolHashes": [
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e",
+        "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+       ],
+       "hops": [
+        {
+         "poolId": "CARBT6Z25NNE7PD24BFXXXMSRYZUGFA5RHI23PMSIXBUVJZQLS56HJLP",
+         "protocol": "aqua",
+         "tokenIn": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "66644",
+         "amountOut": "100109796",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        },
+        {
+         "poolId": "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "100109796",
+         "amountOut": "99268572",
+         "feeBps": 1,
+         "poolHash": "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+        }
+       ],
+       "share": "66644"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "ETH",
+   "direction": "sell",
+   "sizeUsdc": 500,
+   "impactBps": 66,
+   "quote": {
+    "assetIn": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "3335500",
+    "amountOut": "4930760605",
+    "otherAmountThreshold": "4906106801",
+    "priceImpactPct": "0.59",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "60.00"
+     },
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "40.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "3332165",
+     "amountOutMin": "4906106801",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 6,
+       "is_exact_in": true,
+       "poolIds": [
+        "CCZC4HGM2BW7TIIS4KBDQEZX67DFZLOL6TZXGUGD6SJZS6IJ5JUAEZZR"
+       ],
+       "poolHashes": [
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+       ],
+       "hops": [
+        {
+         "poolId": "CCZC4HGM2BW7TIIS4KBDQEZX67DFZLOL6TZXGUGD6SJZS6IJ5JUAEZZR",
+         "protocol": "aqua",
+         "tokenIn": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "1999301",
+         "amountOut": "2958975529",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "1999301"
+      },
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 4,
+       "is_exact_in": true,
+       "poolIds": [
+        "CARBT6Z25NNE7PD24BFXXXMSRYZUGFA5RHI23PMSIXBUVJZQLS56HJLP",
+        "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+        "CDMH535JSD224YXPET3B4SJOLXTQQ24GRSCWACGYBKSH2DKFJYWI7SUW"
+       ],
+       "poolHashes": [
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e",
+        "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3",
+        "766a7450f7311b888ad3ae2f3bbe455d5507c308a9ed6353cc1b9b80e9372924"
+       ],
+       "hops": [
+        {
+         "poolId": "CARBT6Z25NNE7PD24BFXXXMSRYZUGFA5RHI23PMSIXBUVJZQLS56HJLP",
+         "protocol": "aqua",
+         "tokenIn": "CBH4M45TQBLDPXOK6L7VYKMEJWFITBOL64BN3WDAIIDT4LNUTWTTOCKF",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "1332864",
+         "amountOut": "1990637795",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        },
+        {
+         "poolId": "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "amountIn": "1990637795",
+         "amountOut": "1974013465",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        },
+        {
+         "poolId": "CDMH535JSD224YXPET3B4SJOLXTQQ24GRSCWACGYBKSH2DKFJYWI7SUW",
+         "protocol": "aqua",
+         "tokenIn": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "1974013465",
+         "amountOut": "1971785076",
+         "feeBps": 10,
+         "poolHash": "766a7450f7311b888ad3ae2f3bbe455d5507c308a9ed6353cc1b9b80e9372924"
+        }
+       ],
+       "share": "1332864"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "BTC",
+   "direction": "buy",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+    "tradeType": "EXACT_IN",
+    "amountIn": "100000000",
+    "amountOut": "1998",
+    "otherAmountThreshold": "1988",
+    "priceImpactPct": "0.07",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ]
+      },
+      "percent": "30.00"
+     },
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ]
+      },
+      "percent": "70.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "99900000",
+     "amountOutMin": "1988",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ],
+       "parts": 3,
+       "is_exact_in": true,
+       "poolIds": [
+        "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE",
+        "CD2ZV2IM4AF25ZJJYLPSFVKMBXGTJF5ZEH7KV3Y5SI5SVTLYLS7G24GK"
+       ],
+       "poolHashes": [
+        "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0",
+        "dcf5a63692dfb620759778359f91619af2741c3eb427acb1754fba30955097ac"
+       ],
+       "hops": [
+        {
+         "poolId": "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "amountIn": "29970000",
+         "amountOut": "248581177",
+         "feeBps": 10,
+         "poolHash": "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+        },
+        {
+         "poolId": "CD2ZV2IM4AF25ZJJYLPSFVKMBXGTJF5ZEH7KV3Y5SI5SVTLYLS7G24GK",
+         "protocol": "aqua",
+         "tokenIn": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "tokenOut": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "amountIn": "248581177",
+         "amountOut": "600",
+         "feeBps": 10,
+         "poolHash": "dcf5a63692dfb620759778359f91619af2741c3eb427acb1754fba30955097ac"
+        }
+       ],
+       "share": "29970000"
+      },
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ],
+       "parts": 7,
+       "is_exact_in": true,
+       "poolIds": [
+        "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM",
+        "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF"
+       ],
+       "poolHashes": [
+        "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4",
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+       ],
+       "hops": [
+        {
+         "poolId": "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "69930000",
+         "amountOut": "70465136",
+         "feeBps": 1,
+         "poolHash": "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+        },
+        {
+         "poolId": "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "amountIn": "70465136",
+         "amountOut": "1398",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "69930000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "BTC",
+   "direction": "buy",
+   "sizeUsdc": 500,
+   "impactBps": 180,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+    "tradeType": "EXACT_IN",
+    "amountIn": "5000000000",
+    "amountOut": "98110",
+    "otherAmountThreshold": "97619",
+    "priceImpactPct": "1.67",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ]
+      },
+      "percent": "45.00"
+     },
+     {
+      "swapInfo": {
+       "protocol": "sushi",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ]
+      },
+      "percent": "55.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "4995000000",
+     "amountOutMin": "97619",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ],
+       "parts": 4,
+       "is_exact_in": true,
+       "poolIds": [
+        "CDD3OQDUVL3ITL4ZJF27WVSO65PFEQQ5AOHEUPUHC7YNL7VUYM4QRLZ5",
+        "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF"
+       ],
+       "poolHashes": [
+        "9aa909ed9ca09013f321ae6da945b2826fdce43e49429dcb282addb33a463257",
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+       ],
+       "hops": [
+        {
+         "poolId": "CDD3OQDUVL3ITL4ZJF27WVSO65PFEQQ5AOHEUPUHC7YNL7VUYM4QRLZ5",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "2247750000",
+         "amountOut": "2260134835",
+         "feeBps": 10,
+         "poolHash": "9aa909ed9ca09013f321ae6da945b2826fdce43e49429dcb282addb33a463257"
+        },
+        {
+         "poolId": "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "amountIn": "2260134835",
+         "amountOut": "44539",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "2247750000"
+      },
+      {
+       "protocol_id": "sushi",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ"
+       ],
+       "parts": 6,
+       "is_exact_in": true,
+       "poolIds": [
+        "CC22BLZAFTS7M6Z25HOMKDLV65PBP5CIHFER2OTZB5IRNL3YBWDXKDFF",
+        "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+        "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF"
+       ],
+       "hops": [
+        {
+         "poolId": "CC22BLZAFTS7M6Z25HOMKDLV65PBP5CIHFER2OTZB5IRNL3YBWDXKDFF",
+         "protocol": "sushi",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "amountIn": "2747250000",
+         "amountOut": "2747420254",
+         "feeBps": 5
+        },
+        {
+         "poolId": "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+         "protocol": "aqua",
+         "tokenIn": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "2747420254",
+         "amountOut": "2762008554",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        },
+        {
+         "poolId": "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "amountIn": "2762008554",
+         "amountOut": "53571",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "2747250000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "BTC",
+   "direction": "sell",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "1990",
+    "amountOut": "98948029",
+    "otherAmountThreshold": "98453288",
+    "priceImpactPct": "0.44",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "1989",
+     "amountOutMin": "98453288",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CCZXH6N6DSJLAMXCYODGD255GTFILMNU4R5AHPE7PED4A4EZEOPYAWL5"
+       ],
+       "poolHashes": [
+        "ed45429155f876475d3c7ac18d34273d638d6a5b2fcc736db36d71a5788852c5"
+       ],
+       "hops": [
+        {
+         "poolId": "CCZXH6N6DSJLAMXCYODGD255GTFILMNU4R5AHPE7PED4A4EZEOPYAWL5",
+         "protocol": "aqua",
+         "tokenIn": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "1989",
+         "amountOut": "98948029",
+         "feeBps": 30,
+         "poolHash": "ed45429155f876475d3c7ac18d34273d638d6a5b2fcc736db36d71a5788852c5"
+        }
+       ],
+       "share": "1989"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "BTC",
+   "direction": "sell",
+   "sizeUsdc": 500,
+   "impactBps": 216,
+   "quote": {
+    "assetIn": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "99500",
+    "amountOut": "4840599572",
+    "otherAmountThreshold": "4816396574",
+    "priceImpactPct": "1.76",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "99401",
+     "amountOutMin": "4816396574",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF",
+        "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+        "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC"
+       ],
+       "hops": [
+        {
+         "poolId": "CDNMOZVRXKZ2JCVTDTGXZRWH5EVGXBIR7NDUNMAME4ZYFRIU7DPBXLDF",
+         "protocol": "aqua",
+         "tokenIn": "CAO7DDJNGMOYQPRYDY5JVZ5YEK4UQBSMGLAEWRCUOTRMDSBMGWSAATDZ",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "99401",
+         "amountOut": "4899808810",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        },
+        {
+         "poolId": "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "amountIn": "4899808810",
+         "amountOut": "4498138932",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        },
+        {
+         "poolId": "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC",
+         "protocol": "soroswap",
+         "tokenIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "4498138932",
+         "amountOut": "4840599572",
+         "feeBps": 30
+        }
+       ],
+       "share": "99401"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "SHX",
+   "direction": "buy",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+    "tradeType": "EXACT_IN",
+    "amountIn": "100000000",
+    "amountOut": "31721659839",
+    "otherAmountThreshold": "31563051539",
+    "priceImpactPct": "0.02",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "99900000",
+     "amountOutMin": "31563051539",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE",
+        "CD65EROVLTDU2DWM4ZUJF4NHK4A46DX2UAOGCV7YDFPCSLFYNH57KGIY"
+       ],
+       "poolHashes": [
+        "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0",
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+       ],
+       "hops": [
+        {
+         "poolId": "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "amountIn": "99900000",
+         "amountOut": "828101120",
+         "feeBps": 10,
+         "poolHash": "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+        },
+        {
+         "poolId": "CD65EROVLTDU2DWM4ZUJF4NHK4A46DX2UAOGCV7YDFPCSLFYNH57KGIY",
+         "protocol": "aqua",
+         "tokenIn": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "tokenOut": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+         "amountIn": "828101120",
+         "amountOut": "31721659839",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "99900000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "SHX",
+   "direction": "buy",
+   "sizeUsdc": 500,
+   "impactBps": 101,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+    "tradeType": "EXACT_IN",
+    "amountIn": "5000000000",
+    "amountOut": "1570094958400",
+    "otherAmountThreshold": "1562244483608",
+    "priceImpactPct": "1.03",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "4995000000",
+     "amountOutMin": "1562244483608",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE",
+        "CD65EROVLTDU2DWM4ZUJF4NHK4A46DX2UAOGCV7YDFPCSLFYNH57KGIY"
+       ],
+       "poolHashes": [
+        "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0",
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+       ],
+       "hops": [
+        {
+         "poolId": "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "amountIn": "4995000000",
+         "amountOut": "41380830123",
+         "feeBps": 10,
+         "poolHash": "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+        },
+        {
+         "poolId": "CD65EROVLTDU2DWM4ZUJF4NHK4A46DX2UAOGCV7YDFPCSLFYNH57KGIY",
+         "protocol": "aqua",
+         "tokenIn": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "tokenOut": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+         "amountIn": "41380830123",
+         "amountOut": "1570094958400",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        }
+       ],
+       "share": "4995000000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "SHX",
+   "direction": "sell",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "31721659830",
+    "amountOut": "99506343",
+    "otherAmountThreshold": "99008811",
+    "priceImpactPct": "0.25",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "31689938171",
+     "amountOutMin": "99008811",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CB6R77BOKO24UOQNZSB4UOMAJ4M2I5T6LKEDXS4TQZLJXD6MNA5WMOWB",
+        "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM"
+       ],
+       "poolHashes": [
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e",
+        "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+       ],
+       "hops": [
+        {
+         "poolId": "CB6R77BOKO24UOQNZSB4UOMAJ4M2I5T6LKEDXS4TQZLJXD6MNA5WMOWB",
+         "protocol": "aqua",
+         "tokenIn": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "31689938171",
+         "amountOut": "100345577",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        },
+        {
+         "poolId": "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "100345577",
+         "amountOut": "99506343",
+         "feeBps": 1,
+         "poolHash": "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+        }
+       ],
+       "share": "31689938171"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "SHX",
+   "direction": "sell",
+   "sizeUsdc": 500,
+   "impactBps": 144,
+   "quote": {
+    "assetIn": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "1586082991500",
+    "amountOut": "4904068418",
+    "otherAmountThreshold": "4879548075",
+    "priceImpactPct": "1.02",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "1584496908509",
+     "amountOutMin": "4879548075",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+        "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CD65EROVLTDU2DWM4ZUJF4NHK4A46DX2UAOGCV7YDFPCSLFYNH57KGIY",
+        "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE"
+       ],
+       "poolHashes": [
+        "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e",
+        "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+       ],
+       "hops": [
+        {
+         "poolId": "CD65EROVLTDU2DWM4ZUJF4NHK4A46DX2UAOGCV7YDFPCSLFYNH57KGIY",
+         "protocol": "aqua",
+         "tokenIn": "CCKCKCPHYVXQD4NECBFJTFSCU2AMSJGCNG4O6K4JVRE2BLPR7WNDBQIQ",
+         "tokenOut": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "amountIn": "1584496908509",
+         "amountOut": "40710685979",
+         "feeBps": 30,
+         "poolHash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        },
+        {
+         "poolId": "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE",
+         "protocol": "aqua",
+         "tokenIn": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "40710685979",
+         "amountOut": "4904068418",
+         "feeBps": 10,
+         "poolHash": "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+        }
+       ],
+       "share": "1584496908509"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "EURC",
+   "direction": "buy",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+    "tradeType": "EXACT_IN",
+    "amountIn": "100000000",
+    "amountOut": "92372135",
+    "otherAmountThreshold": "91910274",
+    "priceImpactPct": "0.03",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "99900000",
+     "amountOutMin": "91910274",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM",
+        "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U"
+       ],
+       "poolHashes": [
+        "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4",
+        "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+       ],
+       "hops": [
+        {
+         "poolId": "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "99900000",
+         "amountOut": "100600556",
+         "feeBps": 1,
+         "poolHash": "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+        },
+        {
+         "poolId": "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "amountIn": "100600556",
+         "amountOut": "92372135",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        }
+       ],
+       "share": "99900000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "EURC",
+   "direction": "buy",
+   "sizeUsdc": 500,
+   "impactBps": 18,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+    "tradeType": "EXACT_IN",
+    "amountIn": "5000000000",
+    "amountOut": "4610444593",
+    "otherAmountThreshold": "4587392370",
+    "priceImpactPct": "0.11",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ]
+      },
+      "percent": "40.00"
+     },
+     {
+      "swapInfo": {
+       "protocol": "sushi",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ]
+      },
+      "percent": "60.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "4995000000",
+     "amountOutMin": "4587392370",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ],
+       "parts": 4,
+       "is_exact_in": true,
+       "poolIds": [
+        "CDD3OQDUVL3ITL4ZJF27WVSO65PFEQQ5AOHEUPUHC7YNL7VUYM4QRLZ5",
+        "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U"
+       ],
+       "poolHashes": [
+        "9aa909ed9ca09013f321ae6da945b2826fdce43e49429dcb282addb33a463257",
+        "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+       ],
+       "hops": [
+        {
+         "poolId": "CDD3OQDUVL3ITL4ZJF27WVSO65PFEQQ5AOHEUPUHC7YNL7VUYM4QRLZ5",
+         "protocol": "aqua",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "1998000000",
+         "amountOut": "2009232746",
+         "feeBps": 10,
+         "poolHash": "9aa909ed9ca09013f321ae6da945b2826fdce43e49429dcb282addb33a463257"
+        },
+        {
+         "poolId": "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "amountIn": "2009232746",
+         "amountOut": "1844744829",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        }
+       ],
+       "share": "1998000000"
+      },
+      {
+       "protocol_id": "sushi",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ],
+       "parts": 6,
+       "is_exact_in": true,
+       "poolIds": [
+        "CC22BLZAFTS7M6Z25HOMKDLV65PBP5CIHFER2OTZB5IRNL3YBWDXKDFF",
+        "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+        "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U"
+       ],
+       "hops": [
+        {
+         "poolId": "CC22BLZAFTS7M6Z25HOMKDLV65PBP5CIHFER2OTZB5IRNL3YBWDXKDFF",
+         "protocol": "sushi",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "amountIn": "2997000000",
+         "amountOut": "2997166186",
+         "feeBps": 5
+        },
+        {
+         "poolId": "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+         "protocol": "aqua",
+         "tokenIn": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "2997166186",
+         "amountOut": "3012935884",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        },
+        {
+         "poolId": "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "amountIn": "3012935884",
+         "amountOut": "2765699764",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        }
+       ],
+       "share": "2997000000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "EURC",
+   "direction": "sell",
+   "sizeUsdc": 10,
+   "impactBps": 0,
+   "quote": {
+    "assetIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "92372130",
+    "amountOut": "99515643",
+    "otherAmountThreshold": "99018064",
+    "priceImpactPct": "0.03",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "92279758",
+     "amountOutMin": "99018064",
+     "distribution": [
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+        "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM"
+       ],
+       "poolHashes": [
+        "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3",
+        "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+       ],
+       "hops": [
+        {
+         "poolId": "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+         "protocol": "aqua",
+         "tokenIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "92279758",
+         "amountOut": "100298208",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        },
+        {
+         "poolId": "CAJAQRYP5NQKLK6DJNTI4AVH3MXL3GYU7LYKT7JWMMRD7PFNF64RV6BM",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "100298208",
+         "amountOut": "99515643",
+         "feeBps": 1,
+         "poolHash": "d4209c37743f61bccfda55e3236177791e593ef43acefba4c2eaba0b1195add4"
+        }
+       ],
+       "share": "92279758"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "EURC",
+   "direction": "sell",
+   "sizeUsdc": 500,
+   "impactBps": 17,
+   "quote": {
+    "assetIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "4618606500",
+    "amountOut": "4967702476",
+    "otherAmountThreshold": "4942863963",
+    "priceImpactPct": "0.10",
+    "platform": "aggregator",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "soroswap",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "70.00"
+     },
+     {
+      "swapInfo": {
+       "protocol": "aqua",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "30.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "4613987894",
+     "amountOutMin": "4942863963",
+     "distribution": [
+      {
+       "protocol_id": "soroswap",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 7,
+       "is_exact_in": true,
+       "poolIds": [
+        "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC"
+       ],
+       "hops": [
+        {
+         "poolId": "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC",
+         "protocol": "soroswap",
+         "tokenIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "3229791528",
+         "amountOut": "3477432094",
+         "feeBps": 30
+        }
+       ],
+       "share": "3229791528"
+      },
+      {
+       "protocol_id": "aqua",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+        "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 3,
+       "is_exact_in": true,
+       "poolIds": [
+        "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+        "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+        "CAPIOQNULTKVYOJT6X2W2XKGNIVUWZDY72Y42YG6HQKJ7DU7YTHIDQYX"
+       ],
+       "poolHashes": [
+        "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3",
+        "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3",
+        "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+       ],
+       "hops": [
+        {
+         "poolId": "CCPN4NNSQKL3LLPTSPTFKYKXR3FBL37AULE6PTZH3QD24MPHXQCN5O3U",
+         "protocol": "aqua",
+         "tokenIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "tokenOut": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "amountIn": "1384196366",
+         "amountOut": "1504384983",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        },
+        {
+         "poolId": "CC7IGNJ4CDAKZPOZJCTTWGAVKTQXKYQGUSVJ5CDUPES3QULCQW6UNAH5",
+         "protocol": "aqua",
+         "tokenIn": "CDFZUVS5YNLXU7VENKOUDEOHCJGKQNVUBWD7KMN6E7ZROKPYPFLRUJFG",
+         "tokenOut": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "amountIn": "1504384983",
+         "amountOut": "1491990272",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        },
+        {
+         "poolId": "CAPIOQNULTKVYOJT6X2W2XKGNIVUWZDY72Y42YG6HQKJ7DU7YTHIDQYX",
+         "protocol": "aqua",
+         "tokenIn": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "1491990272",
+         "amountOut": "1490270382",
+         "feeBps": 10,
+         "poolHash": "24f9c991c44acf33fff5f44031c40385d235dc212d7379e824ba3db1c35371f3"
+        }
+       ],
+       "share": "1384196366"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "EURC",
+   "direction": "sell",
+   "sizeUsdc": 250,
+   "impactBps": 13,
+   "quote": {
+    "assetIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+    "assetOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "tradeType": "EXACT_IN",
+    "amountIn": "2309303250",
+    "amountOut": "2484787233",
+    "otherAmountThreshold": "2472363296",
+    "priceImpactPct": "0.09",
+    "platform": "router",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "soroswap",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "2306993947",
+     "amountOutMin": "2472363296",
+     "distribution": [
+      {
+       "protocol_id": "soroswap",
+       "path": [
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC"
+       ],
+       "hops": [
+        {
+         "poolId": "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC",
+         "protocol": "soroswap",
+         "tokenIn": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "tokenOut": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "amountIn": "2306993947",
+         "amountOut": "2484787233",
+         "feeBps": 30
+        }
+       ],
+       "share": "2306993947"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "symbol": "EURC",
+   "direction": "buy",
+   "sizeUsdc": 10000,
+   "impactBps": 381,
+   "quote": {
+    "assetIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "assetOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+    "tradeType": "EXACT_IN",
+    "amountIn": "100000000000",
+    "amountOut": "88859850367",
+    "otherAmountThreshold": "88415551115",
+    "priceImpactPct": "3.53",
+    "platform": "router",
+    "routePlan": [
+     {
+      "swapInfo": {
+       "protocol": "soroswap",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ]
+      },
+      "percent": "100.00"
+     }
+    ],
+    "rawTrade": {
+     "amountIn": "99900000000",
+     "amountOutMin": "88415551115",
+     "distribution": [
+      {
+       "protocol_id": "soroswap",
+       "path": [
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV"
+       ],
+       "parts": 10,
+       "is_exact_in": true,
+       "poolIds": [
+        "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC"
+       ],
+       "hops": [
+        {
+         "poolId": "CC7CDFY2VGDODJ7WPO3JIK2MXLOAXL4LRQCC43UJDBAIJ4SVFO3HNPOC",
+         "protocol": "soroswap",
+         "tokenIn": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+         "tokenOut": "CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV",
+         "amountIn": "99900000000",
+         "amountOut": "88859850367",
+         "feeBps": 30
+        }
+       ],
+       "share": "99900000000"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}
