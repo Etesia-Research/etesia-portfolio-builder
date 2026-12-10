@@ -73,7 +73,7 @@ test("proxy allowlists the indexed vault routes, forwards their query string and
   });
   const get = (endpoint) => proxy.GET(new NextRequest(`http://localhost/api/quant/${endpoint}`), { params: Promise.resolve({ path: endpoint.split("?")[0].split("/") }) });
   for (const view of ["summary", "history", "allocations", "performance", "events", `positions/${OWNER}`, `positions/${TESTNET.vault}`]) {
-    for (const name of ["flagship", "guard"]) {
+    for (const name of ["flagship"]) {
       const response = await get(`vaults/${name}/${view}`);
       assert.equal(response.status, 200);
       assert.equal(calls.at(-1).url, `https://quant.example.test/v1/vaults/${name}/${view}`);
@@ -88,7 +88,8 @@ test("proxy allowlists the indexed vault routes, forwards their query string and
   await get("tokens?limit=5"); // existing paths keep their exact upstream URL
   assert.equal(calls.at(-1).url, "https://quant.example.test/v1/tokens");
   const before = calls.length;
-  for (const endpoint of ["vaults/other/summary", "vaults/flagship/status", "vaults/flagship/summary/extra", `vaults/flagship/positions/M${OWNER.slice(1)}`,
+  // The guard vault is no longer served: the quant service answers it with an error on a one-vault manifest.
+  for (const endpoint of ["vaults/guard/summary", "vaults/other/summary", "vaults/flagship/status", "vaults/flagship/summary/extra", `vaults/flagship/positions/M${OWNER.slice(1)}`,
     `vaults/flagship/positions/${OWNER.toLowerCase()}`, "vaults/flagship/positions/GABC", "vaults/../tokens"]) {
     assert.equal((await get(endpoint)).status, 404, endpoint);
   }
@@ -162,6 +163,7 @@ test("Blend interest leaves out intervals with a supply or withdraw and interval
 
 function component(imports = {}, globals = {}) {
   return load("components/VaultDesk.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/lib/vault": vaultModule(), "@/lib/vaults": vaults,
+    "@/components/VaultLive": load("components/VaultLive.jsx", { "@/lib/vault": vaultModule() }),
     "@/components/NetworkSwitch": { __esModule: true, default: () => null },
     "@/stores/useStellarWalletStore": { default: () => null }, "@/components/stellar/walletKit": {}, ...imports }, globals);
 }
@@ -171,7 +173,7 @@ test("the testnet vault page mounts the indexed vault section before any wallet 
     "@/stores/useStellarWalletStore": { __esModule: true, default: sel => sel({ address: null, connected: false }) },
     "@/components/stellar/walletKit": { initWalletKit() {}, connectWallet() {}, disconnectWallet() {} } }, { window: { location: { search: "" } } });
   const html = renderToStaticMarkup(React.createElement(VaultDesk, { slug: "stellar_tf_vault", network: "testnet" }));
-  assert.ok(html.includes("Vault — indexed metrics"));
+  assert.ok(html.includes("Vault — strategy, live metrics and contract status"));
   assert.ok(html.includes("Key metrics · Stellar testnet vault (pre-2026-12-16-reset-t3), indexed"));
   assert.ok(html.includes("Vault summary") && html.includes("Reading the indexer…"));
   // The deposit is reached directly: the wallet comes right after the key metrics, the detailed panels after it.
@@ -344,4 +346,45 @@ test("the compact catalog card shows at most share price and TVL with one freshn
   assert.ok(down.includes("Indexer unavailable") && !/\d\.\d/.test(down));
   assert.equal(render(header("missing")).match(/>—</g).length, 2);
   assert.equal(render(null).match(/>…</g).length, 2);
+});
+
+test("proxy forwards withdraw reports (POST) and their reads (GET by id), and gives the keeper's refusals in the Builder's words", async () => {
+  const calls = [], replies = [];
+  const proxy = load("app/api/quant/[...path]/route.ts", {}, {
+    process: { env: { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "private-test-key" } },
+    fetch: async (url, options) => { calls.push({ url: String(url), options }); const [status, body, headers] = replies.shift() ?? [202, { status: "accepted", id: 17 }]; return Response.json(body, { status, headers }); },
+  });
+  const call = (method, endpoint, body) => proxy[method](new NextRequest(`http://localhost/api/quant/${endpoint}`, { method, ...(body && { body: JSON.stringify(body) }) }),
+    { params: Promise.resolve({ path: endpoint.split("/") }) });
+  const report = { owner: OWNER, amount: "300000000" };
+  const accepted = await call("POST", "vaults/flagship/withdraw-reports", report);
+  // The service's 202 reaches the page as the proxy's 200; the body's status says accepted or available.
+  assert.deepEqual([accepted.status, await accepted.json()], [200, { status: "accepted", id: 17 }]);
+  assert.deepEqual([calls[0].url, calls[0].options.method, JSON.parse(calls[0].options.body), calls[0].options.headers.Authorization],
+    ["https://quant.example.test/v1/vaults/flagship/withdraw-reports", "POST", report, "Bearer private-test-key"]);
+  replies.push([200, { id: 17, status: "served" }]);
+  assert.equal((await call("GET", "vaults/flagship/withdraw-reports/17")).status, 200);
+  assert.equal(calls[1].url, "https://quant.example.test/v1/vaults/flagship/withdraw-reports/17");
+  // Only these two shapes, on this vault.
+  for (const [method, endpoint] of [["GET", "vaults/flagship/withdraw-reports"], ["POST", "vaults/flagship/withdraw-reports/17"], ["GET", "vaults/flagship/withdraw-reports/0"],
+    ["GET", "vaults/flagship/withdraw-reports/x"], ["POST", "vaults/guard/withdraw-reports"], ["POST", "vaults/flagship/withdraw-reports/17/cancel"]])
+    assert.equal((await call(method, endpoint, method === "POST" ? report : undefined)).status, 404, `${method} ${endpoint}`);
+  assert.equal(calls.length, 2);
+  // Refusals: the service's own text never reaches the page.
+  for (const [status, body, headers, expected] of [
+    [422, { detail: "not-a-holder" }, undefined, [422, "This account holds no shares of the vault."]],
+    [422, { detail: "above-claim" }, undefined, [422, "The amount is above the value of this account's shares."]],
+    [422, { detail: "defindex" }, undefined, [422, "A DeFindex position is paid from the vault's USDC buffer, not on request."]],
+    [422, { detail: "constructor" }, undefined, [422, "Quant service is temporarily unavailable"]],
+    [503, { detail: "vault-not-ready" }, undefined, [503, "The keeper is not serving the vault right now. Retry later."]],
+    [503, { detail: "private upstream text" }, undefined, [503, "Quant service is temporarily unavailable"]],
+    [429, { detail: "limited" }, { "Retry-After": "12" }, [429, "Too many withdraw reports right now. Retry in 12 seconds."]],
+    [429, { detail: "limited" }, { "Retry-After": "soon" }, [429, "Too many withdraw reports right now. Retry in 60 seconds."]],
+    [404, { detail: "Not Found" }, undefined, [404, "The keeper has no such withdraw report."]],
+  ]) {
+    replies.push([status, body, headers]);
+    const response = await call("POST", "vaults/flagship/withdraw-reports", report);
+    assert.deepEqual([response.status, (await response.json()).error], expected, JSON.stringify(body));
+    if (headers) assert.equal(response.headers.get("Retry-After"), /^\d+$/.test(headers["Retry-After"]) ? headers["Retry-After"] : null);
+  }
 });

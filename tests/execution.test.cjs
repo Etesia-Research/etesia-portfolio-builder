@@ -320,3 +320,15 @@ test("the recorded mainnet quotes: each swap's price impact against the 10-USDC 
 test("an allocation holding a product without a market on the network names the network in its refusal", () => {
   assert.throws(() => harness().testnetLegs(usdcOnly({ xlm: .5, aqua: .475, usdc: .025 }, 1000000000n), MAINNET_NET), /^Error: Not selectable on Stellar mainnet: AQUA \(no Soroswap mainnet market\)\.$/);
 });
+
+test("a closed deposit switch refuses an allocation into the vault before any leg is built: mainnet with its entry, or a network switched off", () => {
+  const registry = (deposits, mainnet = null) => { const r = load("lib/vaults.ts", { "@/lib/network": network }); r.VAULTS[0].networks.mainnet = mainnet; r.VAULTS[0].deposits = deposits; return r; };
+  const legsWith = (r, net, fractions = { "etesia-tf": .5, usdc: .5 }) => load("lib/execution.ts", { "@/lib/assets": assets, "@/lib/network": network, "@/lib/vaults": r, "@/lib/quant": { quantRequest: async () => { throw new Error("not used"); } } })
+    .testnetLegs(usdcOnly(fractions, 1000000000n), net);
+  assert.ok(legsWith(registry({ mainnet: false, testnet: true }), TESTNET).legs.some(l => l.kind === "vault"));
+  assert.throws(() => legsWith(registry({ mainnet: false, testnet: false }), TESTNET), { message: "Deposits into the vault are not open on Stellar testnet yet. Rebuild the allocation without the vault." });
+  assert.throws(() => legsWith(registry({ mainnet: false, testnet: true }, MAINNET_NET), MAINNET_NET), /Deposits into the vault are not open on Stellar mainnet yet/);
+  // An allocation without the vault is unaffected.
+  const swaps = legsWith(registry({ mainnet: false, testnet: false }), TESTNET, { xlm: .5, usdc: .5 }).legs;
+  assert.deepEqual(swaps.map(l => l.kind), ["swap"]);
+});

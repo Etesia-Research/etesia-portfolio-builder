@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import useStellarWalletStore from "@/stores/useStellarWalletStore";
-import { API_TX_SECONDS, DEADLINE_SECONDS, SHARE_DECIMALS, fromUnits, minBound, vaultClient } from "@/lib/vault";
+import { API_TX_SECONDS, DEADLINE_SECONDS, SHARE_DECIMALS, auditWarningShown, fromUnits, minBound, vaultClient } from "@/lib/vault";
+import { AuditWarning } from "@/components/VaultLive";
 import { TOLERANCE, impactLimit, liquiditySwaps, priceImpactBps, referenceIn, runKeep, testnetCheck, testnetLegs, tokenUnits } from "@/lib/execution";
 import { quantRequest } from "@/lib/quant";
 import SharesInWallet from "@/components/SharesInWallet";
@@ -340,7 +341,7 @@ function tradeText(row, net) {
 }
 
 // Presentational: the rebalance table, the leg table, blocks, actions and receipts.
-export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepError, runError, running, storageOk, networkError, wrongAccount, limitBps, limitText, onLimit, onRun, onCheck, onCheckOpen, onAcknowledge }) {
+export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepError, runError, running, storageOk, networkError, wrongAccount, limitBps, limitText, onLimit, onRun, onCheck, onCheckOpen, onAcknowledge, status }) {
   const testnet = net.soroswap.network === "testnet";
   const { impactLimitBps, impactLimitMaxBps } = net.soroswap;
   const limit = impactLimit(net, limitBps);
@@ -385,6 +386,7 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
         </div>)}
       </div>
       {plan.check && <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>{plan.check}</p>}
+      {plan.legs.some((leg) => leg.kind === "vault") && auditWarningShown(status) && <AuditWarning />}
       {impactLimitMaxBps > impactLimitBps && <p className="data-note"><label>Price-impact limit (%) <input type="number" step="0.1" min="0.01" max={impactLimitMaxBps / 100} value={limitText} disabled={running} onChange={(e) => onLimit(e.target.value)} /></label> This run's limit is {limit / 100}%. A swap whose price impact is above it is not signed. Default {impactLimitBps / 100}%, at most {impactLimitMaxBps / 100}%.</p>}
       {impact && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{impact}</p>}
       <div className="execution-quote-list">{plan.legs.map((leg, index) => {
@@ -437,6 +439,8 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
   // The price-impact limit field as typed, in %; the run's limit is impactLimit
   // of it in bps (held under the network's ceiling), the default while it is empty.
   const [limitText, setLimitText] = useState(String(net.soroswap.impactLimitBps / 100));
+  // The contracts' lock status, read when the run deposits into the vault: the warning stays until the lock.
+  const [status, setStatus] = useState(null);
   const limitBps = limitText === "" ? undefined : Number(limitText) * 100;
   // The allocation this panel shows, or null once it unmounts: a run stops when it changes.
   const live = useRef(null);
@@ -453,6 +457,11 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
     }).catch((err) => { if (!cancelled) setPrepError(client.vaultError(err)); });
     return () => { cancelled = true; live.current = null; };
   }, [allocation, client, net, store]);
+
+  const deposits = !!plan?.legs.some((leg) => leg.kind === "vault");
+  useEffect(() => {
+    if (deposits) client.readStatus().then(setStatus).catch(() => setStatus(null));
+  }, [deposits, client]);
 
   // Once every leg is done the Builder unlocks its inputs. The run's records
   // stay stored, so the next build still lists them for acknowledgement.
@@ -494,5 +503,5 @@ export default function TestnetExecution({ allocation, net, onFinished }) {
   };
 
   return <ExecutionPanel net={net} owner={owner} plan={plan} states={states} open={open} earlier={earlier} prepError={prepError} runError={runError} running={running}
-    storageOk={!!store} networkError={networkError} wrongAccount={address !== owner} limitBps={limitBps} limitText={limitText} onLimit={setLimitText} onRun={onRun} onCheck={onCheck} onCheckOpen={onCheckOpen} onAcknowledge={onAcknowledge} />;
+    storageOk={!!store} networkError={networkError} wrongAccount={address !== owner} limitBps={limitBps} limitText={limitText} onLimit={setLimitText} onRun={onRun} onCheck={onCheck} onCheckOpen={onCheckOpen} onAcknowledge={onAcknowledge} status={status} />;
 }

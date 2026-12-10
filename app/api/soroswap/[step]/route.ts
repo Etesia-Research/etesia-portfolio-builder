@@ -86,9 +86,34 @@ function check(step: string, input: any): Checked {
   return { net, body: { quote, from } };
 }
 
+// S30: the route serves the Builder's own pages and limits each client, so a
+// third party cannot spend the API key's quota from a browser or a script. A
+// browser sends Origin on every POST (same-origin included); the client is the
+// first forwarded hop, as for the quant proxy's testnet liquidity. The limit is
+// held per server instance; a run asks at most a few quotes per swap leg.
+const RATE_WINDOW_MS = 60000;
+const RATE_LIMIT = 60;
+const seen = new Map<string, { start: number; count: number }>();
+function refuse(request: NextRequest, now = Date.now()): NextResponse | null {
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  let from: string | null = null;
+  try { from = origin ? new URL(origin).host : null; } catch { from = null; }
+  if (!from || !host || from !== host) return NextResponse.json({ error: "Only the Builder's own pages may call this route" }, { status: 403 });
+  const client = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
+  if (seen.size > 10000) for (const [key, entry] of seen) if (now - entry.start >= RATE_WINDOW_MS) seen.delete(key);
+  const entry = seen.get(client);
+  if (!entry || now - entry.start >= RATE_WINDOW_MS) { seen.set(client, { start: now, count: 1 }); return null; }
+  if (++entry.count <= RATE_LIMIT) return null;
+  const wait = Math.ceil((entry.start + RATE_WINDOW_MS - now) / 1000);
+  return NextResponse.json({ error: "Too many Soroswap requests from this client", retryAfter: wait }, { status: 429, headers: { "Retry-After": String(wait) } });
+}
+
 export async function POST(request: NextRequest, context: { params: Promise<{ step: string }> }) {
   const { step } = await context.params;
   if (step !== "quote" && step !== "build") return NextResponse.json({ error: "Unknown Soroswap endpoint" }, { status: 404 });
+  const refused = refuse(request);
+  if (refused) return refused;
   let input;
   try {
     const text = await request.text();

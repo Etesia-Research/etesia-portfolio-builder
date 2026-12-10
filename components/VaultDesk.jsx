@@ -5,8 +5,9 @@ import useStellarWalletStore from "@/stores/useStellarWalletStore";
 import { initWalletKit, connectWallet, disconnectWallet } from "@/components/stellar/walletKit";
 import NetworkSwitch from "@/components/NetworkSwitch";
 import SharesInWallet from "@/components/SharesInWallet";
-import { builderHref, findVault, vaultHref } from "@/lib/vaults";
-import { INDEXED_LIMIT, SHARE_DECIMALS, freshness, fromUnits, minBound, maxBound, sample, supplyAccrual, toUnits, vaultClient } from "@/lib/vault";
+import { AuditWarning, ContractStatus, LiveMetrics } from "@/components/VaultLive";
+import { builderHref, depositsOpen, findVault, vaultHref } from "@/lib/vaults";
+import { INDEXED_LIMIT, METRICS_REFRESH_SECONDS, SHARE_DECIMALS, auditWarningShown, freshness, fromUnits, minBound, maxBound, sample, supplyAccrual, toUnits, vaultClient } from "@/lib/vault";
 
 // A vault's page on one network (/<slug>/<network>): indexed metrics, wallet,
 // trustline, position and the bounded deposit / withdraw / redeem flows. Every
@@ -178,7 +179,7 @@ export function IndexedPosition({ view, contractShares }) {
   </>;
 }
 
-function AmountForm({ client, kind, max, disabled, onSubmit, initial = '' }) {
+export function AmountForm({ client, kind, max, disabled, onSubmit, onReport, initial = '' }) {
   const { net, preview, vaultError } = client;
   const [amount, setAmount] = useState(initial);
   const [quote, setQuote] = useState(null);
@@ -198,7 +199,10 @@ function AmountForm({ client, kind, max, disabled, onSubmit, initial = '' }) {
       <span className="unit">USDC</span>
     </div>
     {max != null && <div className="quick-amounts"><button className="qa" disabled={disabled || max <= BigInt(0)} onClick={() => { setAmount(fromUnits(max, net.usdc.decimals)); setError(null); }}>MAX {usdc(max, net)}</button></div>}
-    {overMax && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>Above the {kind === 'deposit' ? 'USDC balance' : 'max withdraw'} of {usdc(max, net)}.</p>}
+    {overMax && (kind === 'deposit'
+      ? <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>Above the USDC balance of {usdc(max, net)}.</p>
+      : <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>This account can withdraw up to {usdc(max, net)} now. The rest waits for the keeper to free USDC in the vault: withdraw the maximum now, and try again later for the rest.</p>)}
+    {overMax && kind === 'withdraw' && onReport && <button className="btn ghost" disabled={disabled} onClick={() => onReport(units)}>Ask the keeper to free {usdc(units, net)}</button>}
     {quote?.amount === amount && <p className="data-note">Simulation preview · {kind === 'deposit'
       ? `${quote.amount} USDC ≈ ${shares(quote.shares)}; minimum accepted ${shares(minBound(quote.shares))} (0.5% bound)`
       : `${quote.amount} USDC burns ≈ ${shares(quote.shares)}; maximum accepted ${shares(maxBound(quote.shares))} (0.5% bound)`}. Nothing signed yet; the bound is re-read before signing.</p>}
@@ -210,6 +214,22 @@ function AmountForm({ client, kind, max, disabled, onSubmit, initial = '' }) {
   </div>;
 }
 
+// The keeper's answer to a withdraw report (T3-Q30; doc/t3-sessions/handoff-12/design.md, 2.3).
+export function WithdrawReportStatus({ report, net }) {
+  if (!report) return null;
+  const amount = (value) => value != null ? usdc(BigInt(value), net) : '—';
+  const at = report.ledger ? ` at ledger ${report.ledger}` : '';
+  const text = report.sending ? 'Sending the report to the keeper…'
+    : report.error ? report.error
+    : report.status === 'available' ? `The vault can pay this amount now: max withdraw ${amount(report.max_withdraw)}${at}. Withdraw it now.`
+    : report.status === 'served' ? `The keeper has freed USDC: this account can withdraw up to ${amount(report.max_withdraw)} now${at}.`
+    : report.status === 'closed' ? 'The request is closed: its hold ended or the share balance fell. Report again if a withdraw is still above the maximum.'
+    : report.status === 'refused' ? `The keeper refused the request on its own chain check${report.detail ? `: ${report.detail}` : ''}.`
+    : `Reported to the keeper (request ${report.id}): it frees USDC for up to ${amount(report.serving_up_to)}; max withdraw now ${amount(report.max_withdraw)}${at}. This page checks again every ${METRICS_REFRESH_SECONDS} seconds.`;
+  return <p role="status" className="data-note" style={report.error ? { color: 'var(--bad)' } : undefined}>{text}</p>;
+}
+const WAITING = new Set(['accepted', 'open', 'acting']);
+
 // Vault leg handed over from the Builder's allocation (/<slug>/<network>?amount=...).
 function allocatedAmount(net) {
   const value = new URLSearchParams(window.location.search).get('amount');
@@ -220,7 +240,7 @@ export default function VaultDesk({ slug, network }) {
   const vault = findVault(slug);
   const net = vault.networks[network];
   const client = useMemo(() => vaultClient(net), [net]);
-  const { addUsdcTrustline, deposit, exitAll, readIndexed, readPosition, readUsdcLine, vaultError, withdraw } = client;
+  const { addUsdcTrustline, assetSymbol, deposit, exitAll, readIndexed, readMetrics, readPosition, readStatus, readUsdcLine, readWithdrawReport, reportWithdraw, vaultError, withdraw } = client;
   const address = useStellarWalletStore(s => s.address);
   const connected = useStellarWalletStore(s => s.connected);
   const connecting = useStellarWalletStore(s => s.connecting);
@@ -235,6 +255,9 @@ export default function VaultDesk({ slug, network }) {
   const [receipts, setReceipts] = useState([]);
   const [allocated] = useState(() => allocatedAmount(net));
   const [indexed, setIndexed] = useState({});
+  const [live, setLive] = useState({});
+  const [withdrawReport, setWithdrawReport] = useState(null);
+  const open = depositsOpen(net);
 
   useEffect(() => { initWalletKit(net); }, [net]);
 
@@ -245,6 +268,18 @@ export default function VaultDesk({ slug, network }) {
     return readIndexed(address).then(next => { if (id === indexedRead.current) setIndexed(next); });
   }, [address, readIndexed]);
   useEffect(() => { setIndexed({}); refreshIndexed(); }, [refreshIndexed]);
+
+  // Live chain reads, refreshed every METRICS_REFRESH_SECONDS; only the newest read lands.
+  const liveRead = useRef(0);
+  const refreshLive = useCallback(() => {
+    const id = ++liveRead.current;
+    return Promise.all([readMetrics(), readStatus()]).then(([metrics, status]) => { if (id === liveRead.current) setLive({ metrics, status }); });
+  }, [readMetrics, readStatus]);
+  useEffect(() => {
+    refreshLive();
+    const interval = setInterval(refreshLive, METRICS_REFRESH_SECONDS * 1000);
+    return () => clearInterval(interval);
+  }, [refreshLive]);
   const sharePrice = indexed.summary?.share_price_usdc ?? null;
 
   const refresh = useCallback(async () => {
@@ -255,7 +290,26 @@ export default function VaultDesk({ slug, network }) {
       setLine(nextLine); setPosition(nextPosition);
     } catch (err) { setReadError(vaultError(err)); }
   }, [address, readUsdcLine, readPosition, vaultError]);
-  useEffect(() => { setLine(null); setPosition(null); setReceipts([]); setActionError(null); refresh(); }, [refresh]);
+  useEffect(() => { setLine(null); setPosition(null); setReceipts([]); setActionError(null); setWithdrawReport(null); refresh(); }, [refresh]);
+
+  // A reported withdraw is polled until the keeper has served, closed or refused it; served offers the retry.
+  const onReport = async (units) => {
+    setWithdrawReport({ sending: true });
+    try {
+      const answer = await reportWithdraw(address, units);
+      setWithdrawReport(answer);
+      if (answer.status === 'available') refresh();
+    } catch (err) { setWithdrawReport({ error: vaultError(err) }); }
+  };
+  const reportId = WAITING.has(withdrawReport?.status) ? withdrawReport.id : null;
+  useEffect(() => {
+    if (!reportId) return;
+    const interval = setInterval(() => readWithdrawReport(reportId).then((answer) => {
+      setWithdrawReport(answer);
+      if (answer.status === 'served') refresh();
+    }).catch(() => {}), METRICS_REFRESH_SECONDS * 1000);
+    return () => clearInterval(interval);
+  }, [reportId, readWithdrawReport, refresh]);
 
   const run = async (label, action) => {
     setBusy(label); setActionError(null);
@@ -266,7 +320,7 @@ export default function VaultDesk({ slug, network }) {
       setActionError(vaultError(err));
     } finally {
       setBusy(null);
-      refresh(); refreshIndexed();
+      refresh(); refreshIndexed(); refreshLive();
     }
   };
 
@@ -296,7 +350,10 @@ export default function VaultDesk({ slug, network }) {
     </header>
     {networkError && <p role="alert" className="data-banner" style={{ color: 'var(--bad)' }}>{networkError} Switch networks in the wallet, then return to this tab to re-check.</p>}
 
-    <div className="section-bar"><span className="num-mark">01</span><h2>Vault — indexed metrics</h2><span className="meta">Indexer · flagship vault</span></div>
+    <div className="section-bar"><span className="num-mark">01</span><h2>Vault — strategy, live metrics and contract status</h2><span className="meta">Contract reads · indexer</span></div>
+    <section className="execution-routes"><p className="vault-strategy">{vault.longShort}</p></section>
+    <LiveMetrics metrics={live.metrics} net={net} assetSymbol={assetSymbol} />
+    <ContractStatus status={live.status} net={net} />
     <VaultMetrics indexed={indexed} client={client} />
     <button className="btn ghost" onClick={refreshIndexed}>Refresh indexed data</button>
 
@@ -324,7 +381,7 @@ export default function VaultDesk({ slug, network }) {
         {position && <div className="execution-quote-list">
           <Row label="Vault shares" value={shares(position.shares)} note="balance(owner) · contract token, 12 decimals" />
           <Row label="Share value" value={usdc(position.value, net)} note="convert_to_assets(balance)" />
-          <Row label="Max withdraw" value={usdc(position.maxWithdraw, net)} note="max_withdraw(owner) · capped at liquid USDC" />
+          <Row label="Max withdraw" value={usdc(position.maxWithdraw, net)} note="max_withdraw(owner) · within the vault's debt and health bounds while a short is open" />
           <Row label="Vault liquid USDC" value={usdc(position.liquid, net)} note="liquid_assets()" />
           <Row label="Deposits" value={position.paused ? 'Paused' : 'Open'} note="state().paused" />
           <IndexedPosition view={indexed.position} contractShares={position.shares} />
@@ -336,15 +393,18 @@ export default function VaultDesk({ slug, network }) {
       <section className="funding-panel">
         <div className="col">
           <h5>① Deposit USDC · deposit_bounded</h5>
+          {auditWarningShown(live.status) && <AuditWarning />}
+          {!open && <p role="status" className="data-note">Deposits are not open on {net.label} yet.</p>}
           {allocated && <p className="data-note">Prefilled with {allocated} USDC{sharePrice ? ` ≈ ${num(Number(allocated) / sharePrice)} shares at the indexed share price of ${num(sharePrice)} USDC (${freshness(indexed.summary)})` : ` · indexed share price unavailable (${freshness(indexed.summary)})`}; the deposit preview reads the exact shares from the contract.</p>}
-          <AmountForm client={client} kind="deposit" initial={allocated ?? ''} max={usdcBalance} disabled={!ready || !line?.trustline || position?.paused} onSubmit={amount => run('deposit', () => deposit(address, amount))} />
+          <AmountForm client={client} kind="deposit" initial={allocated ?? ''} max={usdcBalance} disabled={!open || !ready || !line?.trustline || position?.paused} onSubmit={amount => run('deposit', () => deposit(address, amount))} />
           {position?.paused && <p className="data-note">Deposits are paused on this vault.</p>}
         </div>
         <div className="col">
           <h5>② Partial withdraw · withdraw_bounded</h5>
-          <AmountForm client={client} kind="withdraw" max={position?.maxWithdraw ?? null} disabled={!ready || !position || position.maxWithdraw <= BigInt(0)} onSubmit={amount => run('withdraw', () => withdraw(address, amount))} />
+          <AmountForm client={client} kind="withdraw" max={position?.maxWithdraw ?? null} disabled={!ready || !position || position.shares <= BigInt(0)} onSubmit={amount => run('withdraw', () => withdraw(address, amount))} onReport={onReport} />
+          <WithdrawReportStatus report={withdrawReport} net={net} />
           <h5 style={{ marginTop: 24 }}>③ Full exit · redeem_bounded</h5>
-          <p className="data-note">Redeems the whole share balance for USDC, accepting at least 0.5% below preview_redeem. It fails with a liquidity error if the vault's liquid USDC is below the value of your shares.</p>
+          <p className="data-note">Redeems the whole share balance for USDC, accepting at least 0.5% below preview_redeem. It fails with a liquidity error if the value of your shares is above your max withdraw.</p>
           <button className="btn" disabled={!ready || !position || position.shares <= BigInt(0)} onClick={() => run('exit', () => exitAll(address))}>Sign &amp; redeem all shares</button>
         </div>
       </section>

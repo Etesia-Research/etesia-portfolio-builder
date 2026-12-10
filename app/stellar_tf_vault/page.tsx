@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { findVault } from "@/lib/vaults";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -39,12 +40,18 @@ async function readQuant<T>(endpoint: string): Promise<T | null> {
   }
 }
 
+// The release that opens mainnet deposits brings the universe to the vault's
+// launch list (D9-10): XLM and AQUA, without ETH and BTC.
+const launched = findVault("stellar_tf_vault")!.deposits.mainnet;
 const universe = [
   { id: "xlm", symbol: "XLM", name: "Stellar", logo: "/logos/xlm.svg", color: "#1d1a14" },
   { id: "aqua", symbol: "AQUA", name: "Aquarius", logo: "/logos/aqua.png", color: "#1f8fc0" },
-  { id: "eth", symbol: "ETH", name: "Ethereum", logo: "/logos/eth.svg", color: "#68758a" },
-  { id: "btc", symbol: "BTC", name: "Bitcoin", logo: "/logos/btc.png", color: "#b8761a" },
+  ...(launched ? [] : [
+    { id: "eth", symbol: "ETH", name: "Ethereum", logo: "/logos/eth.svg", color: "#68758a" },
+    { id: "btc", symbol: "BTC", name: "Bitcoin", logo: "/logos/btc.png", color: "#b8761a" },
+  ]),
 ];
+const COUNT = ["No", "One", "Two", "Three", "Four"];
 const sleeves = [
   ...universe.map(asset => ({ ...asset, label: `${asset.symbol} · trend` })),
   { id: "ustry", label: "USTRY · reserve", color: "#1f5e4a" },
@@ -109,7 +116,7 @@ export default async function VaultFactsheet() {
 
       <section className="factsheet-section" aria-labelledby="allocation-title">
         <div className="factsheet-section-heading"><span className="factsheet-number">02 / UNIVERSE & ALLOCATION</span><h2 id="allocation-title">The portfolio, in focus.</h2></div>
-        <p className="factsheet-section-intro">Four selected assets. A monthly risk-parity foundation, with trend-adjusted exposure reviewed daily.</p>
+        <p className="factsheet-section-intro">{COUNT[universe.length]} selected assets. A monthly risk-parity foundation, with trend-adjusted exposure reviewed daily.</p>
         {!allocation && <p className="factsheet-notice" role="status">{snapshot?.status === "blocked" ? "The latest model allocation is blocked because required data checks have not passed." : "Current allocations are temporarily unavailable."} The selected universe and published research remain available below.</p>}
         <div className="factsheet-allocation-grid">
           <div>
@@ -125,7 +132,7 @@ export default async function VaultFactsheet() {
               </table>
             </div>
             <p className="factsheet-note">Risk-parity weights describe the model’s risk-balancing mix, not percentages of total portfolio capital. Target allocations include trend and risk adjustments. XLM’s trend position is separate from its network fee buffer.</p>
-            <p className="factsheet-note">ETH and BTC research uses underlying asset price history. These figures are hypothetical targets, not live vault holdings or evidence of executable Stellar instruments.</p>
+            {!launched && <p className="factsheet-note">ETH and BTC research uses underlying asset price history. These figures are hypothetical targets, not live vault holdings or evidence of executable Stellar instruments.</p>}
           </div>
           <aside className="factsheet-composition" aria-label="Target portfolio composition">
             <div className="factsheet-kicker">Target portfolio composition</div>

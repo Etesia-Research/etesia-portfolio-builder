@@ -242,7 +242,7 @@ test("a resource failure is re-simulated and re-signed once; other failures are 
 test("errors map to vault codes only when the vault itself failed", () => {
   const { vault } = harness();
   const vaultFailure = (code) => new Error(`HostError: Error(Contract, #${code})\n\nEvent log (newest first):\n   0: [Diagnostic Event] contract:${TESTNET.vault}, topics:[error, Error(Contract, #${code})], data:["failing with contract error", ${code}]`);
-  assert.match(vault.vaultError(vaultFailure(9)), /enough liquid USDC.*\(vault error 9\)/);
+  assert.match(vault.vaultError(vaultFailure(9)), /maximum shown; the rest is paid once the keeper has freed USDC\. \(vault error 9\)/);
   assert.match(vault.vaultError(vaultFailure(6)), /paused/);
   assert.match(vault.vaultError(vaultFailure(14)), /0\.5% bound/);
   // Simulated against testnet: a deposit without the USDC line fails in the SAC with #13.
@@ -312,7 +312,10 @@ test("quoteSwap asks the Builder route for an exact-in testnet quote and returns
   for (const reply of [quoteOf(USDC, RESERVE, 100000000n, 5n), quoteOf(USDC, XLM, 99999999n, 5n), quoteOf(USDC, XLM, 100000000n, 5n, 0n)])
     await assert.rejects(harness({ api: [reply] }).vault.quoteSwap(BigInt(100000000), [USDC, XLM]), /No Soroswap testnet quote for USDC → XLM: the quote does not match/);
   await assert.rejects(harness({ api: [{ status: 400, body: { message: "No path found" } }] }).vault.quoteSwap(BigInt(1), [USDC, XLM]),
-    /No Soroswap testnet quote for USDC → XLM: Soroswap API 400: No path found/);
+    /No Soroswap testnet quote for USDC → XLM: Soroswap API 400: No path found/);  // S27: a minimum below the expected output less the network's 0.5% slippage is refused; at the bound it is kept.
+  await assert.rejects(harness({ api: [quoteOf(USDC, XLM, 100000000n, 654087498n, 650817059n)] }).vault.quoteSwap(BigInt(100000000), [USDC, XLM]),
+    /No Soroswap testnet quote for USDC → XLM: the quote's minimum is below its expected output less the 0\.5% slippage/);
+  assert.equal((await harness({ api: [quoteOf(USDC, XLM, 100000000n, 654087498n, 650817060n)] }).vault.quoteSwap(BigInt(100000000), [USDC, XLM])).minOut, 650817060n);
 });
 
 test("swapExactIn quotes, builds with the quote unchanged and from = owner, then signs the built XDR as is and submits it through RPC", async () => {
@@ -575,6 +578,10 @@ test("a built mainnet transaction that is not the quoted swap_exact_in on the ag
     "a transfer of a larger amount": { auth: ({ rootOf, transfer, amountIn }) => [sourceEntry(rootOf({ subs: [transfer({ amount: amountIn + 1n })] }))] },
     "a transfer on another token": { auth: ({ rootOf, transfer }) => [sourceEntry(rootOf({ subs: [transfer({ token: assetOut })] }))] },
     "a nested sub-invocation": { auth: ({ rootOf, transfer }) => [sourceEntry(rootOf({ subs: [transfer({ subs: [transfer({ to: other })] })] }))] },
+    // S28: the routes carry exactly the quote's routed amount, and no partner fee.
+    "routes from another quote's amounts": { distribution: mainnetQuote("BTC", "buy", 500).body.rawTrade.distribution },
+    "routes one unit short of the quote's": { distribution: single("soroswap").map((r) => ({ ...r, share: String(BigInt(r.share) - 1n) })) },
+    "a partner fee": { args: (a) => a.with(6, sdk.nativeToScVal({ bps: sdk.nativeToScVal(25, { type: "u32" }), id: sdk.nativeToScVal("partner01", { type: "symbol" }) })) },
     "no time bound": { timeout: 0 }, "a time bound past the window": { timeout: 600 }, "an expired time bound": { timeout: [0, now - 1] }, "a fee above the cap": { fee: "10000001" },
   };
   for (const [label, build] of Object.entries(cases)) {
@@ -594,10 +601,11 @@ test("a built mainnet swap at the limits is signed: the full window, a fee at th
   const { assetIn, assetOut } = quote.body;
   const [ETH, XLM_] = [MAINNET_NET.assets.ETH.address, MAINNET_NET.assets.XLM.address];
   const pool = sdk.StrKey.encodeContract(Buffer.alloc(32, 3));
-  const half = String(BigInt(quote.body.rawTrade.amountIn) / 2n);
-  const venues = [{ share: half, hops: [{ protocol: "soroswap", poolId: pool, tokenIn: assetIn, tokenOut: XLM_ }, { protocol: "aqua", poolId: pool, tokenIn: XLM_, tokenOut: assetOut }] },
-    { share: half, hops: [{ protocol: "sushi", poolId: pool, tokenIn: assetIn, tokenOut: ETH }, { protocol: "comet", poolId: pool, tokenIn: ETH, tokenOut: assetOut }] }];
-  for (const build of [{ timeout: 210 }, { fee: "10000000" }, { distribution: venues }, { distribution: mainnetQuote("BTC", "buy", 500).body.rawTrade.distribution }]) {
+  const half = BigInt(quote.body.rawTrade.amountIn) / 2n;
+  const venues = [{ share: String(half), hops: [{ protocol: "soroswap", poolId: pool, tokenIn: assetIn, tokenOut: XLM_ }, { protocol: "aqua", poolId: pool, tokenIn: XLM_, tokenOut: assetOut }] },
+    { share: String(BigInt(quote.body.rawTrade.amountIn) - half), hops: [{ protocol: "sushi", poolId: pool, tokenIn: assetIn, tokenOut: ETH }, { protocol: "comet", poolId: pool, tokenIn: ETH, tokenOut: assetOut }] }];
+  // No partner at all is accepted too (S28 pins a partner fee of zero, not the partner's presence).
+  for (const build of [{ timeout: 210 }, { fee: "10000000" }, { distribution: venues }, { args: (a) => a.with(6, sdk.xdr.ScVal.scvVoid()) }]) {
     const h = mainnetSwap(quote, build);
     await h.vault.swapExactIn(OWNER, BigInt(quote.body.amountIn), [assetIn, assetOut]);
     assert.equal(h.calls.signed, 1, Object.keys(build)[0]);

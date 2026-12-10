@@ -29,7 +29,7 @@ const vaultLib = load("lib/vault.ts", { "@/lib/network": network, "@/lib/quant":
 // call is recorded and answered by liquidity.reply (by default, deep enough).
 const liquidity = { calls: [], reply: async () => ({ status: "ready", additions: [] }) };
 const quant = { quantRequest: async (endpoint, body) => { liquidity.calls.push({ endpoint, body }); return liquidity.reply(endpoint, body); } };
-const panel = load("components/TestnetExecution.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/lib/vault": vaultLib, "@/lib/execution": execution, "@/lib/quant": quant,
+const panel = load("components/TestnetExecution.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/components/VaultLive": load("components/VaultLive.jsx", { "@/lib/vault": vaultLib }), "@/lib/vault": vaultLib, "@/lib/execution": execution, "@/lib/quant": quant,
   "@/stores/useStellarWalletStore": { __esModule: true, default: () => null } });
 // A mainnet network built like tests/vaults.test.cjs builds its mainnet deployment: the testnet manifest
 // on the mainnet passphrase with the real mainnet USDC, the Builder's own mainnet entries and Soroswap settings.
@@ -463,6 +463,17 @@ test("an XLM sell keeps the run's XLM back, and section 05 shows the rebalance, 
   assert.ok(!html2.includes("sell:XLM") && !html2.includes("swap:XLM"));
 });
 
+test("a plan that deposits into the vault shows the audit warning until the vault and its pricing contract both read locked", () => {
+  const plan = planFor();
+  assert.ok(plan.legs.some(l => l.kind === "vault"));
+  const lock = (vault, pricing) => ({ vault: { locked: { ok: true, value: vault, ledger: 1 } }, pricing: { locked: { ok: true, value: pricing, ledger: 1 } } });
+  const warned = (props) => render({ plan, states: {}, ...props }).includes("⚠ Audit underway</strong> The external audit of the Etesia vault contracts is not complete yet.");
+  assert.deepEqual([warned({}), warned({ status: lock(false, false) }), warned({ status: lock(true, false) }), warned({ status: lock(true, true) })], [true, true, true, false]);
+  // Without a vault leg there is no deposit, and no warning.
+  const swaps = { ...ALLOCATION, positions: { xlm: { allocation_fraction: .975 }, usdc: { allocation_fraction: .025 } } };
+  assert.ok(!render({ plan: planFor({}, swaps), states: {} }).includes("Audit underway"));
+});
+
 test("receipts render only for a SUCCESS, as testnet transactions and not simulations", () => {
   const plan = planFor({ "swap:XLM": { amountOut: 130000000n, minOut: 129350000n } });
   const receipt = { action: "Swap 6.5 USDC → XLM", hash: "e".repeat(64), ledger: 77, returned: "13 XLM" };
@@ -485,7 +496,7 @@ test("a finished run reports it once to the Builder and keeps its records for th
   const mount = (states) => {
     const store = panel.pendingStore(() => memoryStorage({ [OWNER]: mine }));
     const values = [store, plan, states, [], [], null, null, false], effects = [], finished = [];
-    const component = load("components/TestnetExecution.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/lib/vault": vaultLib, "@/lib/execution": execution, "@/lib/quant": quant,
+    const component = load("components/TestnetExecution.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/components/VaultLive": load("components/VaultLive.jsx", { "@/lib/vault": vaultLib }), "@/lib/vault": vaultLib, "@/lib/execution": execution, "@/lib/quant": quant,
       "@/stores/useStellarWalletStore": { __esModule: true, default: (sel) => sel({ address: OWNER, networkError: null }) },
       react: { ...React, useRef: () => ({ current: null }), useMemo: (fn) => fn(), useEffect: (fn) => effects.push(fn),
         useState: () => [values.shift(), () => {}] } }).default;
@@ -981,7 +992,7 @@ test("an unfunded account is told to fund it on the network the run executes on"
 // (0: the pending store, 8: the price-impact limit field as typed). Returns every useState value and the panel element.
 function mountPanel(net, state = [], storage = memoryStorage()) {
   const values = [];
-  const component = load("components/TestnetExecution.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/lib/vault": vaultLib, "@/lib/execution": execution, "@/lib/quant": quant,
+  const component = load("components/TestnetExecution.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/components/VaultLive": load("components/VaultLive.jsx", { "@/lib/vault": vaultLib }), "@/lib/vault": vaultLib, "@/lib/execution": execution, "@/lib/quant": quant,
     "@/stores/useStellarWalletStore": { __esModule: true, default: (sel) => sel({ address: OWNER, networkError: null }) },
     react: { ...React, useRef: () => ({ current: null }), useMemo: (fn) => fn(), useEffect() {},
       useState: (init) => { const i = values.length; values.push(i in state ? state[i] : typeof init === "function" ? init() : init); return [values[i], () => {}]; } } },

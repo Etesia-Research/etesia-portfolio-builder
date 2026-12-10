@@ -37,6 +37,11 @@ export type VaultNetworkConfig = NetworkConfig & {
   // Quant API path of the vault's indexed views.
   indexer: string;
   vault: string;
+  // The manifest's pricing contract (provider.id) and DeFindex adapter
+  // (adapter.id, null while the manifest names none). The status panel reads
+  // their state from the chain.
+  pricing: string;
+  adapter: string | null;
   usdc: { contract: string; code: string; issuer: string; decimals: number };
   assets: Record<string, ManifestAsset>;
   // The manifest's Soroswap router: the contract every API-built testnet swap
@@ -100,6 +105,8 @@ export function vaultNetwork(source: Manifest, network: Endpoints, markets: Reco
     ...network,
     epoch: source.network_epoch,
     vault: source.vaults.flagship.id,
+    pricing: source.provider.id,
+    adapter: (source as Manifest & { adapter?: { id: string } }).adapter?.id ?? null,
     usdc: { contract: assets.USDC.address, code: usdcCode, issuer: usdcIssuer, decimals: assets.USDC.decimals },
     assets,
     router: source.aggregator_config.soroswap_router,

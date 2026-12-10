@@ -67,7 +67,8 @@ export const API_TX_SLACK = 30;
 // transaction the run keeps back for fees (lib/execution.ts FEE_ALLOWANCE).
 export const MAX_SWAP_FEE = BigInt(10000000);
 
-// Vault Error enum (contracts/vault/src/types.rs).
+// Vault Error enum (etesia-vault contracts/vault/src/types.rs, codes 1 to 22 at
+// vault master 0fef88b; what raises each: revision-specification.md 5.2, 9.1, 9.2).
 export const VAULT_ERRORS: Record<number, string> = {
   1: "The vault rejected the request as invalid.",
   2: "The amount is too large for the vault's arithmetic.",
@@ -75,10 +76,10 @@ export const VAULT_ERRORS: Record<number, string> = {
   4: "Insufficient vault share balance for this exit.",
   5: "The transaction deadline passed before it was applied. Try again.",
   6: "Deposits are paused on this vault.",
-  7: "The vault's price feed is stale or unavailable, so equity cannot be priced. Retry shortly.",
+  7: "A price the vault needs is stale or unavailable (the vault's marks, or the Blend pool's oracle while a short is open), so equity cannot be priced. Retry shortly.",
   8: "The vault reports insolvency; flows are blocked.",
-  9: "The vault does not hold enough liquid USDC for this amount. Stay within the max withdraw shown.",
-  10: "The vault has open lending exposure that must be unwound before USDC exits.",
+  9: "The vault cannot pay this amount now: it is above the USDC that can leave the vault while its debt and health bounds hold. Withdraw at most the maximum shown; the rest is paid once the keeper has freed USDC.",
+  10: "The vault holds a Blend position that it cannot value or that this call does not accept (an in-kind redemption needs every Blend position closed).",
   11: "The vault must catch up on fee accounting before this action.",
   12: "The vault is busy with another call (reentrancy guard). Try again.",
   13: "Vault shares cannot be credited to the vault itself.",
@@ -88,7 +89,9 @@ export const VAULT_ERRORS: Record<number, string> = {
   17: "The request exceeds a vault limit.",
   18: "A timelock is still running for this action.",
   19: "Borrowing is disabled on this vault.",
-  20: "Reward accounting failed.",
+  20: "The vault has no reward asset to claim.",
+  21: "The vault is locked: it can no longer be upgraded, migrated or reconfigured.",
+  22: "The vault is between an upgrade and its migration and accepts no call until the migration is applied. Retry later.",
 };
 
 // Soroswap router CombinedRouterError codes (soroswap-docs error-codes).
@@ -172,6 +175,54 @@ export function sample<T>(items: T[], count: number): T[] {
   if (items.length <= count) return items;
   return Array.from({ length: count }, (_, i) => items[Math.round((i * (items.length - 1)) / (count - 1))]);
 }
+
+// Live chain reads of the vault page: each figure carries the ledger it was
+// read at, or why it is not available (never a stand-in zero).
+export const METRICS_REFRESH_SECONDS = 60;
+// Price per share (revision-specification.md 13): convert_to_assets of 10^17
+// share units, the USDC value of one whole share with 12 decimals.
+export const PPS_SHARES = BigInt("100000000000000000");
+export const PPS_DECIMALS = 12;
+export type Read<T> = { ok: true; value: T; ledger: number } | { ok: false; reason: string };
+
+const E12 = BigInt("1000000000000"), E7 = BigInt(10000000), ZERO = BigInt(0), ONE = BigInt(1);
+const mulDiv = (a: bigint, b: bigint, c: bigint, ceil = false) => ceil ? (a * b + c - ONE) / c : (a * b) / c;
+export type PoolReserve = { config: { index: number; c_factor: number; l_factor: number }; data: { b_rate: bigint; d_rate: bigint }; scalar: bigint };
+export type PoolPositions = { collateral: Record<string, bigint>; liabilities: Record<string, bigint> };
+export type OraclePrice = { price: bigint; timestamp: bigint } | null;
+// Health on the Blend pool's own oracle, as the vault computes it for its exit
+// bound and position checks (etesia-vault contracts/vault/src/blend.rs
+// priced_health): effective collateral and effective debt in the oracle's
+// base. Null where the oracle has no usable price for a reserve the vault
+// holds: missing, not positive, dated ahead of now, or older than the smaller
+// of max_price_age and one day. A debt of zero means no debt is open.
+export function blendHealth(poolAssets: string[], reserves: Record<string, PoolReserve>, positions: PoolPositions,
+  prices: Record<string, OraclePrice>, now: bigint, maxPriceAge: bigint): { collateral: bigint; debt: bigint } | null {
+  let collateral = ZERO, debt = ZERO;
+  const age = maxPriceAge < BigInt(86400) ? maxPriceAge : BigInt(86400);
+  for (const asset of poolAssets) {
+    const r = reserves[asset];
+    const b = BigInt(positions.collateral[r.config.index] ?? 0), d = BigInt(positions.liabilities[r.config.index] ?? 0);
+    if (b === ZERO && d === ZERO) continue;
+    const p = prices[asset];
+    if (!p || p.price <= ZERO || p.timestamp > now || now - p.timestamp > age) return null;
+    const effectiveB = mulDiv(mulDiv(b, r.data.b_rate, E12), BigInt(r.config.c_factor), E7);
+    const effectiveD = mulDiv(mulDiv(d, r.data.d_rate, E12, true), E7, BigInt(r.config.l_factor), true);
+    collateral += mulDiv(effectiveB, p.price, r.scalar);
+    debt += mulDiv(effectiveD, p.price, r.scalar, true);
+  }
+  return { collateral, debt };
+}
+
+export type WithdrawReport = { status: "available" | "accepted" | "open" | "acting" | "served" | "closed" | "refused"; id?: number;
+  amount?: string; serving_up_to?: string; max_withdraw?: string; ledger?: number; detail?: string | null };
+
+// The "audit underway" warning stays with the deposit flow until the vault and
+// its pricing contract both read locked (revision-specification.md 7.3: the
+// vault's lock does not cover the pricing contract). Wording approved by the user.
+export const AUDIT_WARNING = { title: "Audit underway", text: "The external audit of the Etesia vault contracts is not complete yet. Until it is complete and the contracts are locked, Etesia can upgrade them." };
+export const auditWarningShown = (status?: { vault: { locked: Read<boolean> }; pricing: { locked: Read<boolean> } } | null) =>
+  !(status && status.vault.locked.ok && status.vault.locked.value && status.pricing.locked.ok && status.pricing.locked.value);
 
 // Blend request types used by the vault's position event (execution.rs).
 const BLEND_REQUEST = ["supply", "withdraw", "supply collateral", "withdraw collateral", "borrow", "repay"];
@@ -281,9 +332,9 @@ export function vaultClient(net: VaultNetworkConfig) {
   }
 
   // Simulate a read-only vault call. Simulation needs no funded source account.
-  async function read(fn: string, args: xdr.ScVal[] = []): Promise<{ value: any; ledger: number }> {
+  async function read(fn: string, args: xdr.ScVal[] = [], contract = vault): Promise<{ value: any; ledger: number }> {
     const source = new Account(Keypair.random().publicKey(), "0");
-    const sim = await server.simulateTransaction(buildCall(source, fn, args));
+    const sim = await server.simulateTransaction(buildCall(source, fn, args, contract));
     if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
     return { value: scValToNative(sim.result!.retval), ledger: sim.latestLedger };
   }
@@ -305,6 +356,115 @@ export function vaultClient(net: VaultNetworkConfig) {
     };
   }
 
+  // A read that cannot fail the page: its value and ledger, or why it is not
+  // available. A view the deployed code does not have says so.
+  async function attempt<T>(load: () => Promise<{ value: T; ledger: number }>, fn: string): Promise<Read<T>> {
+    try {
+      return { ok: true, ...(await load()) };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { ok: false, reason: /non-existent contract function|MissingValue/i.test(message)
+        ? `Not available: the deployed code has no ${fn}() view` : `Not available: ${vaultError(err)}` };
+    }
+  }
+  function view<T>(contract: Contract, fn: string, args: xdr.ScVal[] = []): Promise<Read<T>> {
+    return attempt<T>(() => read(fn, args, contract), fn);
+  }
+
+  // The code a contract instance runs, read back from its ledger entry (stellar-docs
+  // "Retrieve a contract's code"; SDK 17 getContractInstance's field path): a WASM
+  // hash, the built-in Stellar asset contract, or an external reference.
+  async function readExecutable(id: string): Promise<Read<{ kind: "wasm" | "stellar-asset" | "external-ref"; hash: string | null }>> {
+    return attempt(async () => {
+      const response = await server.getLedgerEntries(new Contract(id).getFootprint());
+      const instance = (response.entries[0]?.val as any)?.value?.val;
+      if (instance?.type !== "scvContractInstance") throw new Error(`no contract instance at ${id} on ${net.label}`);
+      const executable = instance.value.executable;
+      const kind = executable.type === "contractExecutableWasm" ? "wasm" : executable.type === "contractExecutableStellarAsset" ? "stellar-asset" : "external-ref";
+      const hash = kind === "wasm" ? Array.from(executable.wasmHash.value as Uint8Array, (byte) => byte.toString(16).padStart(2, "0")).join("") : null;
+      return { value: { kind, hash }, ledger: response.latestLedger };
+    }, "instance");
+  }
+
+  // The contract status panel: the vault's, the pricing contract's and the
+  // adapter's addresses (from the manifest), the code each runs, read back,
+  // and their lock, authority and schema views; the adapter's vault() and parent().
+  async function readStatus() {
+    const [pricing, adapter] = [new Contract(net.pricing), net.adapter ? new Contract(net.adapter) : null];
+    const [vaultCode, vaultLocked, vaultAuthority, vaultSchema, pricingCode, pricingLocked, pricingAuthority, pricingSchema, adapterCode, adapterVault, adapterParent] = await Promise.all([
+      readExecutable(net.vault), view<boolean>(vault, "locked"), view<string>(vault, "authority"), view<number>(vault, "schema_version"),
+      readExecutable(net.pricing), view<boolean>(pricing, "locked"), view<string>(pricing, "authority"), view<number>(pricing, "schema_version"),
+      adapter ? readExecutable(net.adapter!) : null, adapter ? view<string>(adapter, "vault") : null, adapter ? view<string>(adapter, "parent") : null,
+    ]);
+    return {
+      vault: { id: net.vault, code: vaultCode, locked: vaultLocked, authority: vaultAuthority, schema: vaultSchema },
+      pricing: { id: net.pricing, code: pricingCode, locked: pricingLocked, authority: pricingAuthority, schema: pricingSchema },
+      // Before bind() the adapter answers parent() with NotInitialized (401).
+      adapter: adapter ? { id: net.adapter!, code: adapterCode!, vault: adapterVault!,
+        parent: !adapterParent!.ok && /#401\b/.test(adapterParent!.reason) ? { ok: false as const, reason: "Not bound to a DeFindex vault yet" } : adapterParent! } : null,
+    };
+  }
+
+  // The live vault metrics (D7-24), each read from the chain with its ledger:
+  // NAV (total_assets), the price per share, the share supply, the holdings,
+  // the USDC collateral, the debt, the short (the debt of the XLM asset, valued
+  // at the pricing contract's mark) and the health factor on the pool's oracle.
+  async function readMetrics(now = BigInt(Math.floor(Date.now() / 1000))) {
+    const [nav, pps, supply, holdings, config] = await Promise.all([
+      view<bigint>(vault, "total_assets"), view<bigint>(vault, "convert_to_assets", [i128(PPS_SHARES)]), view<bigint>(vault, "total_supply"),
+      view<{ asset: string; spot: bigint; supply: bigint; collateral: bigint; debt: bigint }[]>(vault, "holdings"), view<any>(vault, "config"),
+    ]);
+    const kindOf = (asset: string) => config.ok ? config.value.assets.find((a: any) => a.address === asset)?.kind?.[0] : undefined;
+    type Held = { asset: string; spot: bigint; supply: bigint; collateral: bigint; debt: bigint }[];
+    function pick<T>(f: (list: Held) => T): Read<T> {
+      return !holdings.ok ? holdings : !config.ok ? config : { ok: true, value: f(holdings.value), ledger: holdings.ledger };
+    }
+    const collateral = pick((list) => list.find((h) => kindOf(h.asset) === "Settlement")?.collateral ?? ZERO);
+    const debts = pick((list) => list.filter((h) => h.debt > ZERO).map((h) => ({ asset: h.asset, amount: h.debt })));
+    const xlm = config.ok ? config.value.assets.find((a: any) => a.kind?.[0] === "Xlm") : undefined;
+    let short: Read<{ amount: bigint; value: bigint | null; markLedger: number | null }> = pick((list) => ({ amount: list.find((h) => h.asset === xlm?.address)?.debt ?? ZERO, value: null, markLedger: null }));
+    if (short.ok && short.value.amount > ZERO && xlm) {
+      const mark = await view<{ price: bigint }>(new Contract(net.pricing), "mark", [address(xlm.address)]);
+      // pricing.rs value(): amount x price / (10^decimals x 10^5), USDC units.
+      if (mark.ok) short = { ...short, value: { ...short.value, value: mulDiv(short.value.amount, mark.value.price, BigInt(10) ** BigInt(xlm.decimals) * BigInt(100000), true), markLedger: mark.ledger } };
+    }
+    return { nav, pps, supply, holdings, collateral, debts, short, health: await readHealth(config, now) };
+  }
+
+  // The pool's reads behind blendHealth: positions, reserves, the oracle the pool names, and its prices.
+  async function readHealth(config: Read<any>, now: bigint): Promise<Read<{ collateral: bigint; debt: bigint; floorBps: number } | "no-debt">> {
+    if (!config.ok) return config;
+    const pool = config.value.pool ? new Contract(config.value.pool) : null;
+    if (!pool) return { ok: true, value: "no-debt", ledger: config.ledger };
+    const positions = await view<any>(pool, "get_positions", [address(net.vault)]);
+    if (!positions.ok) return positions;
+    if (Object.keys(positions.value.liabilities ?? {}).length === 0) return { ok: true, value: "no-debt", ledger: positions.ledger };
+    const assets: string[] = config.value.pool_assets;
+    const [poolConfig, ...reserves] = await Promise.all([view<any>(pool, "get_config"), ...assets.map((a) => view<PoolReserve>(pool, "get_reserve", [address(a)]))]);
+    if (!poolConfig.ok) return poolConfig;
+    const failed = reserves.find((r) => !r.ok);
+    if (failed) return failed as Read<never>;
+    const oracle = new Contract(poolConfig.value.oracle);
+    const prices = await Promise.all(assets.map((a) => view<OraclePrice>(oracle, "lastprice", [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Stellar"), address(a)])])));
+    const failedPrice = prices.find((p) => !p.ok);
+    if (failedPrice) return failedPrice as Read<never>;
+    const health = blendHealth(assets, Object.fromEntries(assets.map((a, i) => [a, (reserves[i] as { value: PoolReserve }).value])),
+      positions.value, Object.fromEntries(assets.map((a, i) => [a, (prices[i] as { value: OraclePrice }).value])), now, BigInt(config.value.max_price_age));
+    if (!health) return { ok: false, reason: "Not available: the Blend pool's oracle has no usable price for a position the vault holds" };
+    return { ok: true, value: { ...health, floorBps: Number(config.value.min_health_bps) }, ledger: Math.max(positions.ledger, ...prices.map((p) => (p as { ledger: number }).ledger)) };
+  }
+
+  // T3-Q30: a withdraw above max_withdraw is reported to the keeper, which checks the owner's
+  // claim and max_withdraw on chain and frees USDC as A121 allows; the user then retries
+  // (doc/t3-sessions/handoff-12/design.md, section 2). The answer: `available` (nothing to
+  // free), or `accepted` with the request's id, which the page polls until it is `served`.
+  async function reportWithdraw(owner: string, amount: bigint): Promise<WithdrawReport> {
+    return quantRequest(`${net.indexer}/withdraw-reports`, { owner, amount: amount.toString() });
+  }
+  async function readWithdrawReport(id: number): Promise<WithdrawReport> {
+    return quantRequest(`${net.indexer}/withdraw-reports/${id}`);
+  }
+
   async function readIndexed(owner?: string | null): Promise<Record<string, Indexed>> {
     const base = net.indexer;
     const paths: Record<string, string> = {
@@ -315,8 +475,12 @@ export function vaultClient(net: VaultNetworkConfig) {
     const settled = await Promise.allSettled(Object.values(paths).map((path) => quantRequest(path)));
     return Object.fromEntries(Object.keys(paths).map((key, i) => {
       const result = settled[i];
-      return [key, result.status === "fulfilled" ? result.value
-        : { status: "error", error: result.reason instanceof Error ? result.reason.message : String(result.reason) }];
+      if (result.status === "rejected") return [key, { status: "error", error: result.reason instanceof Error ? result.reason.message : String(result.reason) }];
+      // Another contract's figures never sit beside this vault's id: a view indexed for
+      // another contract, or naming none, is unavailable, and the panel says why.
+      const contract = result.value?.contract;
+      return [key, contract === net.vault ? result.value
+        : { status: "error", error: contract ? `indexed for contract ${contract}, not this vault ${net.vault}` : `the indexer did not name the contract it indexed` }];
     }));
   }
 
@@ -504,6 +668,9 @@ export function vaultClient(net: VaultNetworkConfig) {
       if (quote.assetIn !== assetIn || quote.assetOut !== assetOut || quote.amountIn !== String(amountIn) || quote.tradeType !== "EXACT_IN"
         || !/^\d+$/.test(amountOut) || !/^[1-9]\d*$/.test(minOut) || BigInt(minOut) > BigInt(amountOut))
         throw new Error("the quote does not match the requested swap or its output would be zero");
+      // The minimum is within the network's slippage of the expected output, checked here as the server route checks it (S27).
+      if (BigInt(minOut) < BigInt(amountOut) * BigInt(10000 - net.soroswap.slippageBps) / BigInt(10000))
+        throw new Error(`the quote's minimum is below its expected output less the ${net.soroswap.slippageBps / 100}% slippage`);
       return { amountOut: BigInt(amountOut), minOut: BigInt(minOut), quote };
     } catch (err) {
       throw Object.assign(new Error(`No Soroswap ${net.soroswap.network} quote for ${assetSymbol(assetIn)} → ${assetSymbol(assetOut)}: ${vaultError(err)}`), { noPath: (err as { noPath?: boolean }).noPath === true });
@@ -552,7 +719,12 @@ export function vaultClient(net: VaultNetworkConfig) {
       const op = tx.operations[0];
       const call = tx.operations.length === 1 && op.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? op.func.invokeContract : null;
       if (tx.source !== owner || !call || Address.fromScAddress(call.contractAddress).toString() !== aggregator || String(call.functionName) !== "swap_exact_in" || call.args.length !== 7) return false;
-      const [user, tokenIn, amountIn, tokenOut, minOut, routes] = call.args.map((arg) => scValToNative(arg));
+      const [user, tokenIn, amountIn, tokenOut, minOut, routes, partner] = call.args.map((arg) => scValToNative(arg));
+      // The routes carry exactly the amount the quote routes after the aggregator's fee, and no partner fee is
+      // taken (S28; observed: the API passes its key's partner with 0 bps, handoff-14/build-shape.json).
+      const routed = Array.isArray(routes) ? routes.reduce((sum: bigint, route: any) => sum + BigInt(route?.amount_in ?? -1), BigInt(0)) : BigInt(-1);
+      const raw = (quoted.quote.rawTrade as { amountIn?: unknown } | undefined)?.amountIn;
+      if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || routed !== BigInt(raw) || routed > BigInt(amountIn) || !(partner === null || partner?.bps === 0)) return false;
       const auth = op.type === "invokeHostFunction" ? op.auth ?? [] : [];
       const root = auth[0]?.rootInvocation, transfer = root?.subInvocations[0];
       const now = Math.floor(Date.now() / 1000), maxTime = Number(tx.timeBounds?.maxTime ?? 0);
@@ -623,7 +795,7 @@ export function vaultClient(net: VaultNetworkConfig) {
       () => [i128(shares), address(owner), address(owner), address(owner), i128(minBound(redeemable)), u64(deadline())], USDC, onSigned);
   }
 
-  return { net, vaultError, readPosition, readIndexed, readUsdcLine, addUsdcTrustline, onchainVaultCode, preview, deposit, withdraw, exitAll, assetSymbol, targetLabel, eventDetail,
+  return { net, vaultError, readPosition, readIndexed, readStatus, readMetrics, reportWithdraw, readWithdrawReport, readUsdcLine, addUsdcTrustline, onchainVaultCode, preview, deposit, withdraw, exitAll, assetSymbol, targetLabel, eventDetail,
     quoteSwap, swapExactIn, checkTransaction, swapReturns, SHARES };
 }
 export type VaultClient = ReturnType<typeof vaultClient>;

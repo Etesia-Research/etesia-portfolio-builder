@@ -5,12 +5,21 @@ const test = require("node:test");
 const ts = require("typescript");
 const { renderToStaticMarkup } = require("react-dom/server");
 
-function pageWith(weights, report) {
+const network = loadTs("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(__dirname, "../data/testnet-manifest.json")) });
+const vaults = loadTs("lib/vaults.ts", { "@/lib/network": network });
+function loadTs(file, imports) {
+  const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
+  const module = { exports: {} };
+  new Function("require", "module", "exports", code)(name => imports[name] ?? require(name), module, module.exports);
+  return module.exports;
+}
+
+function pageWith(weights, report, registry = vaults) {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, "../app/stellar_tf_vault/page.tsx"), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const module = { exports: {} };
-  new Function("require", "module", "exports", "process", "fetch", code)(require, module, module.exports,
+  new Function("require", "module", "exports", "process", "fetch", code)(name => name === "@/lib/vaults" ? registry : require(name), module, module.exports,
     { env: { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "private-test-key" } },
     async url => {
       const data = String(url).endsWith("/weights") ? weights : report;
@@ -55,4 +64,20 @@ test("blocked and unavailable allocations never become zero holdings, while repo
   const allocationOnly = renderToStaticMarkup(await pageWith(snapshot, null)());
   assert.match(allocationOnly, /95\.00%/);
   assert.match(allocationOnly, /backtest report is temporarily unavailable/);
+});
+
+test("the release that opens mainnet deposits brings the factsheet universe to the launch list: XLM and AQUA, with USTRY, USDC and the XLM buffer", async () => {
+  const launch = (open) => ({ ...vaults, findVault: (slug) => ({ ...vaults.findVault(slug), deposits: { mainnet: open, testnet: true } }) });
+  const universe = (html) => [...html.split('class="factsheet-universe"')[1].split("</table>")[0].matchAll(/<span>(\w+)<small>/g)].map(m => m[1]);
+  const before = renderToStaticMarkup(await pageWith(snapshot, report, launch(false))());
+  assert.deepEqual(universe(before), ["XLM", "AQUA", "ETH", "BTC"]);
+  assert.match(before, /Four selected assets\./);
+  assert.match(before, /ETH and BTC research uses underlying asset price history/);
+  const after = renderToStaticMarkup(await pageWith(snapshot, report, launch(true))());
+  assert.deepEqual(universe(after), ["XLM", "AQUA"]);
+  assert.match(after, /Two selected assets\./);
+  assert.doesNotMatch(after, /ETH|BTC|Ethereum|Bitcoin/);
+  for (const sleeve of ["XLM · trend", "AQUA · trend", "USTRY · reserve", "USDC · settlement buffer", "XLM · network fee buffer"]) assert.ok(after.includes(sleeve), sleeve);
+  // As deployed, mainnet deposits are off: the factsheet keeps its current universe.
+  assert.deepEqual(universe(renderToStaticMarkup(await pageWith(snapshot, report)())), ["XLM", "AQUA", "ETH", "BTC"]);
 });

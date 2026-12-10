@@ -1,7 +1,7 @@
 import { ASSET_CONTRACTS } from "@/lib/assets";
 import type { VaultNetworkConfig } from "@/lib/network";
 import { quantRequest, type Allocation } from "@/lib/quant";
-import { VAULTS } from "@/lib/vaults";
+import { VAULTS, depositsOpen } from "@/lib/vaults";
 
 const SCALE = BigInt(10000000);
 export function tokenUnits(amount: string | bigint): string {
@@ -183,6 +183,8 @@ export function testnetLegs(allocation: Sourced, net: VaultNetworkConfig, sold: 
       buys.push({ ...leg(`swap:${r.symbol}`, "swap", r.symbol, r.ids, [net.usdc.contract, asset.address]), amountIn: r.amountIn });
     }
   }
+  // The deposit flow has its own switch per network (V14): a closed one refuses the build, so nothing is signed.
+  if (deposits.length && !depositsOpen(net)) throw new Error(`Deposits into the vault are not open on ${net.label} yet. Rebuild the allocation without the vault.`);
   return { legs: [...trustlines, ...sells, ...exits, ...buys, ...deposits], kept: plan.kept, rows: plan.rows, capital: plan.capital };
 }
 

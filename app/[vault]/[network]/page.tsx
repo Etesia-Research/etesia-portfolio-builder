@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import NetworkSwitch from "@/components/NetworkSwitch";
 import VaultDeskLoader from "@/components/VaultDeskLoader";
-import { NETWORKS, VAULTS, builderHref, findVault, isNetwork, vaultHref, type Network, type Vault } from "@/lib/vaults";
+import { NETWORKS, VAULTS, builderHref, cardStrategy, findVault, isNetwork, vaultHref, type Network, type Vault } from "@/lib/vaults";
 
 // Vault pages at /<vault slug>/<network>, from the registry in lib/vaults.ts.
 // A network with a deployment gets the deposit desk on that network; one
@@ -60,7 +60,7 @@ function NotDeployed({ vault, network }: { vault: Vault; network: Network }) {
 
     <div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">02</span><h2>Strategy — simulated research</h2><span className="meta">Backtest, not vault results</span></div>
     <section className="execution-routes">
-      <p className="vault-strategy">{vault.strategy}</p>
+      <p className="vault-strategy">{cardStrategy(vault)}</p>
       <p><a className="factsheet-text-link" href={vault.factsheet}>Strategy factsheet and simulated backtest <span aria-hidden="true">↗</span></a></p>
     </section>
 

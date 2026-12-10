@@ -37,8 +37,8 @@ function route({ replies = [], key = KEY, vaults = registry } = {}) {
       return new Response(JSON.stringify(reply.body), { status: reply.status, headers: reply.headers });
     },
   });
-  const post = async (step, body) => {
-    const response = await mod.POST(new Request(`http://localhost/api/soroswap/${step}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }),
+  const post = async (step, body, headers = { origin: "http://localhost", host: "localhost" }) => {
+    const response = await mod.POST(new Request(`http://localhost/api/soroswap/${step}`, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }),
       { params: Promise.resolve({ step }) });
     return { status: response.status, headers: response.headers, text: await response.text() };
   };
@@ -203,4 +203,27 @@ test("on mainnet, build refuses a quote off the four venues, fee or minimum befo
   // The platform message names the accepted platforms of each network.
   assert.equal(JSON.parse((await r.post("build", { network: "mainnet", quote: { ...base, platform: "sdex" }, from: OWNER })).text).error, "quote must be a Soroswap aggregator or router quote");
   assert.equal(JSON.parse((await r.post("build", { network: "testnet", quote: { ...QUOTE, platform: "aggregator" }, from: OWNER })).text).error, "quote must be a Soroswap router quote");
+});
+
+test("S30: only the Builder's own pages may call the route, and each client is limited to 60 requests a minute, before any Soroswap call", async () => {
+  const body = { network: "testnet", assetIn: USDC, assetOut: XLM, amount: "100000000" };
+  const r = route({ replies: Array.from({ length: 70 }, () => ({ status: 201, body: QUOTE })) });
+  const refused = { status: 403, text: JSON.stringify({ error: "Only the Builder's own pages may call this route" }) };
+  for (const headers of [{ host: "builder.example" }, { origin: "https://other.example", host: "builder.example" }, { origin: "not a url", host: "builder.example" },
+    { origin: "https://builder.example" }, { origin: "https://builder.example", host: "proxy.internal", "x-forwarded-host": "other.example" }]) {
+    const answer = await r.post("quote", body, headers);
+    assert.deepEqual({ status: answer.status, text: answer.text }, refused, JSON.stringify(headers));
+  }
+  assert.equal(r.calls.length, 0);
+  // Behind the proxy the public host is the forwarded one.
+  assert.equal((await r.post("quote", body, { origin: "https://builder.example", host: "proxy.internal", "x-forwarded-host": "builder.example" })).status, 201);
+  const client = (ip) => ({ origin: "https://builder.example", host: "builder.example", "x-forwarded-for": `${ip}, 10.0.0.1` });
+  for (let i = 0; i < 60; i++) assert.equal((await r.post("quote", body, client("203.0.113.7"))).status, 201);
+  const sent = r.calls.length;
+  const limited = await r.post("quote", body, client("203.0.113.7"));
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get("Retry-After")) > 0 && Number(limited.headers.get("Retry-After")) <= 60);
+  assert.equal(r.calls.length, sent);
+  // Another client keeps its own count.
+  assert.equal((await r.post("quote", body, client("198.51.100.4"))).status, 201);
 });

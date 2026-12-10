@@ -89,11 +89,14 @@ function desk(registry) {
   const runEffects = { ...React, useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}], useEffect: (fn) => { fn(); } };
   const lib = load("lib/vault.ts", { "@/lib/network": network, "@/components/stellar/walletKit": { signTx: async () => { throw new Error("not used"); } },
     "@/lib/quant": { quantRequest: async (p) => { calls.quant.push(p); return { status: "missing" }; } } });
-  const { default: VaultDesk } = load("components/VaultDesk.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), react: runEffects, "@/lib/vault": lib, "@/lib/vaults": registry,
+  // The live chain reads are recorded, not sent: no network in tests, and no refresh timer left running.
+  const live = { ...lib, vaultClient: (net) => ({ ...lib.vaultClient(net), readMetrics: async () => { calls.live = net; return {}; }, readStatus: async () => null }) };
+  const { default: VaultDesk } = load("components/VaultDesk.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), react: runEffects, "@/lib/vault": live, "@/lib/vaults": registry,
+    "@/components/VaultLive": load("components/VaultLive.jsx", { "@/lib/vault": lib }),
     "@/components/NetworkSwitch": NetworkSwitch(registry),
     "@/stores/useStellarWalletStore": { __esModule: true, default: sel => sel({ address: null, connected: false }) },
     "@/components/stellar/walletKit": { initWalletKit: (config) => calls.init.push(config), connectWallet() {}, disconnectWallet() {} } },
-    { window: { location: { search: "?amount=12.5" } } });
+    { window: { location: { search: "?amount=12.5" } }, setInterval: () => 0, clearInterval() {} });
   return { calls, html: (network) => renderToStaticMarkup(React.createElement(VaultDesk, { slug: "stellar_tf_vault", network })) };
 }
 
@@ -196,10 +199,11 @@ test("after a deposit the vault page shows how to add the share token to a walle
   const real = load("lib/vault.ts", { "@/lib/network": network, "@/components/stellar/walletKit": {}, "@/lib/quant": { quantRequest: async () => ({ status: "missing" }) } });
   // The client's receipts carry no kind: the desk tags each with the action it ran.
   const receipt = (action) => ({ action, hash: "a".repeat(64), ledger: 1 });
-  const lib = { ...real, vaultClient: (net) => ({ ...real.vaultClient(net), readUsdcLine: async () => null, readPosition: async () => null, readIndexed: async () => ({}),
+  const lib = { ...real, vaultClient: (net) => ({ ...real.vaultClient(net), readUsdcLine: async () => null, readPosition: async () => null, readIndexed: async () => ({}), readMetrics: async () => ({}), readStatus: async () => null,
     deposit: async () => receipt("Deposit 10 USDC"), withdraw: async () => receipt("Withdraw 1 USDC"), exitAll: async () => receipt("Full exit: redeem 1 shares") }) };
   // The receipts list is the desk's only state that starts as []; effects do not run.
   const desk = (receipts, updates = []) => load("components/VaultDesk.jsx", { "@/components/SharesInWallet": load("components/SharesInWallet.jsx"), "@/lib/vault": lib, "@/lib/vaults": vaults,
+    "@/components/VaultLive": load("components/VaultLive.jsx", { "@/lib/vault": real }),
     react: { ...React, useEffect() {}, useCallback: (fn) => fn, useMemo: (fn) => fn(), useRef: () => ({ current: 0 }),
       useState: (initial) => Array.isArray(initial) && !initial.length ? [receipts, (fn) => updates.push(fn)] : [typeof initial === "function" ? initial() : initial, () => {}] },
     "@/components/NetworkSwitch": NetworkSwitch(vaults),
@@ -225,4 +229,15 @@ test("after a deposit the vault page shows how to add the share token to a walle
   const page = html(afterDeposit);
   const note = page.indexOf(NOTE);
   assert.ok(note > page.indexOf("Deposit 10 USDC") && page.indexOf(TESTNET.vault, note) > note);
+});
+
+test("the card's sentence is the current strategy until mainnet deposits open, then the launch list's", async () => {
+  const [vault] = vaults.VAULTS;
+  assert.equal(vaults.cardStrategy(vault), vault.strategy);
+  assert.ok((await render({ vault: "stellar_tf_vault", network: "mainnet" })).includes(vault.strategy));
+  const launched = { ...vaults, VAULTS: [{ ...vault, deposits: { mainnet: true, testnet: true } }] };
+  launched.findVault = (slug) => launched.VAULTS.find(v => v.slug === slug);
+  const html = await render({ vault: "stellar_tf_vault", network: "mainnet" }, launched);
+  assert.ok(html.includes("A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool. Capital outside the trend positions is held in USTRY reserves and USDC and XLM buffers."));
+  assert.ok(!html.includes("ETH") && !html.includes("long-only"));
 });

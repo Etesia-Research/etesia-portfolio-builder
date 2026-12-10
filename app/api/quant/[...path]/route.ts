@@ -7,14 +7,28 @@ const POST_PATH = /^(correlations|basket\/analytics|builder\/(?:targets|simulati
 
 const REPORT_PATH = /^vault\/backtests\/([a-f0-9]{20})\/files\/(pdf|xlsx)$/;
 // D5-05 indexed vault metrics; their query string (kind, limit) is forwarded.
-const VAULT_PATH = /^vaults\/(flagship|guard)\/(summary|history|allocations|performance|events|positions\/[GC][A-Z2-7]{55})$/;
+const VAULT_PATH = /^vaults\/flagship\/(summary|history|allocations|performance|events|positions\/[GC][A-Z2-7]{55})$/;
+// T3-Q30 failed-withdraw reports (doc/t3-sessions/handoff-12/design.md, section 2):
+// POST a report, GET one by its id. The service's refusals reach the page in the
+// Builder's words; its own text never does.
+const WITHDRAW_REPORT = /^vaults\/flagship\/withdraw-reports(\/[1-9]\d{0,11})?$/;
+const REPORT_REFUSALS: Record<string, string> = {
+  "not-a-holder": "This account holds no shares of the vault.",
+  "above-claim": "The amount is above the value of this account's shares.",
+  "defindex": "A DeFindex position is paid from the vault's USDC buffer, not on request.",
+  "invalid": "The report was not accepted as sent.",
+  "vault-not-ready": "The keeper is not serving the vault right now. Retry later.",
+  "unavailable": "The keeper cannot be reached right now. Retry later.",
+};
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const endpoint = path.join("/");
   const report = request.method === "GET" ? REPORT_PATH.exec(endpoint) : null;
   const vault = request.method === "GET" && VAULT_PATH.test(endpoint);
-  if (!report && !vault && !(request.method === "GET" ? GET_PATH : POST_PATH).test(endpoint)) {
+  const withdrawReport = WITHDRAW_REPORT.exec(endpoint);
+  const reporting = !!withdrawReport && (request.method === "GET") === !!withdrawReport[1];
+  if (!report && !vault && !reporting && !(request.method === "GET" ? GET_PATH : POST_PATH).test(endpoint)) {
     return NextResponse.json({ error: "Unknown quant endpoint" }, { status: 404 });
   }
   // A98 testnet liquidity top-up: its own bearer key, and the client's first
@@ -45,6 +59,13 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       redirect: "error",
       signal: AbortSignal.timeout(35000),
     });
+    if (!response.ok && reporting) {
+      const detail = await response.json().then((b) => b?.detail, () => null);
+      const retry = /^\d{1,5}$/.test(response.headers.get("Retry-After") ?? "") ? response.headers.get("Retry-After") : null;
+      const error = response.status === 429 ? `Too many withdraw reports right now. Retry in ${retry ?? 60} seconds.`
+        : typeof detail === "string" && Object.hasOwn(REPORT_REFUSALS, detail) ? REPORT_REFUSALS[detail] : (response.status === 404 ? "The keeper has no such withdraw report." : "Quant service is temporarily unavailable");
+      return NextResponse.json({ error }, { status: response.status === 401 ? 502 : response.status, headers: retry ? { "Retry-After": retry } : undefined });
+    }
     if (!response.ok) {
       const error = liquidity && (response.status === 409 || response.status === 429) ? "Testnet liquidity is busy; retry"
         : response.status === 422 ? "The quant API does not accept this selection or amount. Check that the expanded Builder API is deployed."
