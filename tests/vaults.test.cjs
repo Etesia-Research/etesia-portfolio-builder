@@ -102,7 +102,7 @@ test("the testnet desk signs on the testnet passphrase and reads the testnet ind
   const out = html("testnet");
   assert.deepEqual(calls.init.map(c => c.passphrase), [sdk.Networks.TESTNET]);
   assert.ok(calls.quant.every(p => p.startsWith("vaults/flagship/")) && calls.quant.length > 0);
-  assert.ok(out.includes("Stellar testnet · deployment pre-2026-12-16-reset") && out.includes("test funds only"));
+  assert.ok(out.includes("Stellar testnet · deployment pre-2026-12-16-reset-t3") && out.includes("test funds only"));
   assert.ok(out.includes('href="/?network=testnet">← Portfolio Atelier'));
   assert.ok(out.includes('href="/stellar_tf_vault/testnet" aria-current="page"'));
 });

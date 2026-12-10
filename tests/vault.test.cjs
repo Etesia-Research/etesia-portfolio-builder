@@ -95,14 +95,14 @@ function harness({ views = {}, sends = [], polls = [{ status: "SUCCESS", ledger:
   return { vault, calls, flows: () => calls.contract.filter(c => c.fn.endsWith("_bounded")) };
 }
 
-test("network config comes from the copied pre-reset manifest", () => {
+test("network config comes from the copied manifest", () => {
   const bytes = fs.readFileSync(manifestPath);
-  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "cfa30d48adb6c5559dfbed446a4a0763c67ed0672305b18910e493b1920c2220");
-  for (const source of [path.join(root, "../etesia-vault"), path.join(root, "../../etesia-vault")].map(dir => path.join(dir, "deploy/testnet/pre-2026-12-16-reset.json"))) {
+  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "9ad59db8b0938f50264a5d3d874f59d0107301fa365ffcce948bc9dcfc2b6b0d");
+  for (const source of [path.join(root, "../etesia-vault"), path.join(root, "../../etesia-vault")].map(dir => path.join(dir, "deploy/testnet/t3-vault.json"))) {
     if (fs.existsSync(source)) assert.deepEqual(bytes, fs.readFileSync(source));
   }
   assert.equal(TESTNET.passphrase, sdk.Networks.TESTNET);
-  assert.equal(TESTNET.vault, "CD73M44EYNZOX7YWPSBMITVPERWNA6ZHDLAZ2XSM4RQM6V4XT7GYXFQH");
+  assert.equal(TESTNET.vault, "CCSQBTVMSEZBZQMFTH3KYBJQSTRUIJCAR2SK7RPNUGWVQ4M3ZVKK672L");
   assert.deepEqual(TESTNET.usdc, { contract: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU", code: "USDC", issuer: "GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56", decimals: 7 });
   assert.deepEqual(Object.keys(TESTNET.assets).sort(), JSON.parse(bytes).assets.map(a => a.symbol).sort());
 });
