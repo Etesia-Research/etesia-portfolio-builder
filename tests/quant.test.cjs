@@ -10,7 +10,7 @@ function load(file, imports = {}, globals = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
   const module = { exports: {} };
-  new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? require(name), module, module.exports, ...Object.values(globals));
+  new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? (name === "@/lib/guard" ? load("lib/guard.ts") : require(name)), module, module.exports, ...Object.values(globals));
   return module.exports;
 }
 const prices = load("lib/prices.ts");

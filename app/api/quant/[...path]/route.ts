@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clientOf, limiter, refuse } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 const TOKEN = "(?:xlm|aqua|eth|btc|shx|usdc|eurc|ustry|etesia-tf)";
@@ -7,10 +8,15 @@ const POST_PATH = /^(correlations|basket\/analytics|builder\/(?:targets|simulati
 
 const REPORT_PATH = /^vault\/backtests\/([a-f0-9]{20})\/files\/(pdf|xlsx)$/;
 // D5-05 indexed vault metrics; their query string (kind, limit) is forwarded.
-const VAULT_PATH = /^vaults\/flagship\/(summary|history|allocations|performance|events|positions\/[GC][A-Z2-7]{55})$/;
+// D9-05 order and fill history (handoff-13, section 3.1), with its limit.
+const VAULT_PATH = /^vaults\/flagship\/(summary|history|allocations|performance|events|orders|fills|positions\/[GC][A-Z2-7]{55})$/;
 // T3-Q30 failed-withdraw reports (doc/t3-sessions/handoff-12/design.md, section 2):
-// POST a report, GET one by its id. The service's refusals reach the page in the
-// Builder's words; its own text never does.
+// POST a report, GET one by its id. Only from the Builder's own pages, with a
+// limit per client, whose key the service gets as X-Etesia-Client for its own
+// limit (read 15, M2; lib/guard.ts). Every refusal code reaches the page in the
+// Builder's words, in an error answer as in a report's `detail`; the service's own
+// text never does.
+const reportLimit = limiter(30, 60000);
 const WITHDRAW_REPORT = /^vaults\/flagship\/withdraw-reports(\/[1-9]\d{0,11})?$/;
 const REPORT_REFUSALS: Record<string, string> = {
   "not-a-holder": "This account holds no shares of the vault.",
@@ -19,6 +25,12 @@ const REPORT_REFUSALS: Record<string, string> = {
   "invalid": "The report was not accepted as sent.",
   "vault-not-ready": "The keeper is not serving the vault right now. Retry later.",
   "unavailable": "The keeper cannot be reached right now. Retry later.",
+  // The signed report (design.md 2.0); texts approved by the user.
+  "signature-missing": "The report was not signed, so the keeper did not record it.",
+  "signature-expired": "The signature expired before the keeper received it. Sign the report again.",
+  "signature-invalid": "The keeper could not verify the signature for this account: the account's own key must be able to authorize it alone.",
+  "signature-unsupported": "A contract account cannot sign a withdraw report yet. Withdraw up to the maximum shown.",
+  "signature-used": "This signature was already used. Sign the report again.",
 };
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
@@ -31,6 +43,11 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   if (!report && !vault && !reporting && !(request.method === "GET" ? GET_PATH : POST_PATH).test(endpoint)) {
     return NextResponse.json({ error: "Unknown quant endpoint" }, { status: 404 });
   }
+  if (reporting) {
+    const refused = refuse(request.headers, reportLimit, { origin: "Only the Builder's own pages may send a withdraw report",
+      limited: "Too many withdraw reports from this client right now. Retry in {seconds} seconds." });
+    if (refused) return refused;
+  }
   // A98 testnet liquidity top-up: its own bearer key, and the client's first
   // forwarded hop for the quant service's per-client limits.
   const liquidity = endpoint === "testnet/liquidity";
@@ -39,7 +56,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   if (!configured || !key) {
     return NextResponse.json({ error: liquidity ? "Testnet liquidity is not configured" : "Quant API is not configured" }, { status: 503 });
   }
-  const client = liquidity ? request.headers.get("x-forwarded-for")?.split(",")[0].trim() : undefined;
+  const client = liquidity ? request.headers.get("x-forwarded-for")?.split(",")[0].trim() : reporting ? clientOf(request.headers) : undefined;
   let body: string | undefined;
   if (request.method === "POST") {
     try {
@@ -63,7 +80,9 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       const detail = await response.json().then((b) => b?.detail, () => null);
       const retry = /^\d{1,5}$/.test(response.headers.get("Retry-After") ?? "") ? response.headers.get("Retry-After") : null;
       const error = response.status === 429 ? `Too many withdraw reports right now. Retry in ${retry ?? 60} seconds.`
-        : typeof detail === "string" && Object.hasOwn(REPORT_REFUSALS, detail) ? REPORT_REFUSALS[detail] : (response.status === 404 ? "The keeper has no such withdraw report." : "Quant service is temporarily unavailable");
+        : typeof detail === "string" && Object.hasOwn(REPORT_REFUSALS, detail) ? REPORT_REFUSALS[detail]
+        : response.status === 404 ? (request.method === "GET" ? "The keeper has no such withdraw report." : "The keeper does not serve this vault.")
+        : "Quant service is temporarily unavailable";
       return NextResponse.json({ error }, { status: response.status === 401 ? 502 : response.status, headers: retry ? { "Retry-After": retry } : undefined });
     }
     if (!response.ok) {
@@ -82,7 +101,10 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
         "X-Content-Type-Options": "nosniff",
       } });
     }
-    return NextResponse.json(await response.json(), { headers: { "Cache-Control": "no-store" } });
+    const answer = await response.json();
+    if (reporting && answer && typeof answer === "object" && "detail" in answer)
+      answer.detail = typeof answer.detail === "string" && Object.hasOwn(REPORT_REFUSALS, answer.detail) ? REPORT_REFUSALS[answer.detail] : null;
+    return NextResponse.json(answer, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const timeout = error instanceof Error && error.name === "TimeoutError";
     return NextResponse.json({ error: timeout ? "Quant request timed out" : "Could not reach the quant API" }, { status: timeout ? 504 : 502 });

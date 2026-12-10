@@ -92,7 +92,7 @@ function harness({ views = {}, sends = [], polls = [{ status: "SUCCESS", ledger:
     setTimeout: (fn, ms) => { calls.waits.push(ms); fn(); },
   });
   const vault = { ...lib, ...lib.vaultClient(config) };
-  return { vault, calls, flows: () => calls.contract.filter(c => c.fn.endsWith("_bounded")) };
+  return { vault, lib, calls, flows: () => calls.contract.filter(c => c.fn.endsWith("_bounded")) };
 }
 
 test("network config comes from the copied manifest", () => {
@@ -193,11 +193,29 @@ test("position reads shares from balance and their value from convert_to_assets"
   const state = sdk.nativeToScVal({ paused: true });
   const h = harness({ views: { balance: () => 2000000000000, max_withdraw: () => 30, liquid_assets: () => 40, state: () => state, convert_to_assets: (shares) => Number(shares / BigInt(1000)) } });
   const position = await h.vault.readPosition(OWNER);
-  assert.deepEqual(position, { ledger: 70, shares: BigInt(2000000000000), value: BigInt(2000000000), maxWithdraw: BigInt(30), liquid: BigInt(40), paused: true });
+  assert.deepEqual(position, { ledger: 70, shares: BigInt(2000000000000), value: BigInt(2000000000), maxWithdraw: BigInt(30), maxWithdrawReason: null, liquid: BigInt(40), paused: true });
   const convert = h.calls.contract.find(c => c.fn === "convert_to_assets");
   assert.deepEqual(convert.args, [BigInt(2000000000000)]);
   const empty = harness({ views: { balance: () => 0, max_withdraw: () => 0, liquid_assets: () => 40, state: () => state, convert_to_assets: () => { throw new Error("not called"); } } });
   assert.equal((await empty.vault.readPosition(OWNER)).value, BigInt(0));
+});
+
+test("M1: a revert of max_withdraw reads as 0 with its reason; the balance and its value are still read", async () => {
+  const state = sdk.nativeToScVal({ paused: false });
+  const pricing = `HostError: Error(Contract, #7)\n\nEvent log (newest first):\n   0: [Diagnostic Event] contract:${TESTNET.vault}, topics:[error, Error(Contract, #7)], data:["failing with contract error", 7]`;
+  const h = harness({ views: { balance: () => 2000000000000, max_withdraw: () => { throw new Error(pricing); }, liquid_assets: () => 40, state: () => state,
+    convert_to_assets: (shares) => Number(shares / BigInt(1000)) } });
+  const position = await h.vault.readPosition(OWNER);
+  assert.deepEqual([position.shares, position.value, position.maxWithdraw, position.ledger], [BigInt(2000000000000), BigInt(2000000000), BigInt(0), 70]);
+  assert.equal(position.maxWithdrawReason, `${h.lib.VAULT_ERRORS[7]} (vault error 7)`);
+  // Any other read that reverts still fails the position: only max_withdraw has the user's rule.
+  const broken = harness({ views: { balance: () => { throw new Error("HostError: Error(Storage, MissingValue)"); }, max_withdraw: () => 0, liquid_assets: () => 40, state: () => state } });
+  await assert.rejects(broken.vault.readPosition(OWNER), /MissingValue/);
+});
+
+test("N5: a negative amount prints with its sign, below one unit too", () => {
+  const { lib } = harness();
+  assert.deepEqual([lib.fromUnits(BigInt(-5), 7), lib.fromUnits(BigInt(-25000000), 7), lib.fromUnits(BigInt(0), 7)], ["-0.0000005", "-2.5", "0"]);
 });
 
 test("USDC line: an unknown account is unfunded; a funded one reports its trustline", async () => {
@@ -242,7 +260,11 @@ test("a resource failure is re-simulated and re-signed once; other failures are 
 test("errors map to vault codes only when the vault itself failed", () => {
   const { vault } = harness();
   const vaultFailure = (code) => new Error(`HostError: Error(Contract, #${code})\n\nEvent log (newest first):\n   0: [Diagnostic Event] contract:${TESTNET.vault}, topics:[error, Error(Contract, #${code})], data:["failing with contract error", ${code}]`);
-  assert.match(vault.vaultError(vaultFailure(9)), /maximum shown; the rest is paid once the keeper has freed USDC\. \(vault error 9\)/);
+  assert.match(vault.vaultError(vaultFailure(9)), /maximum shown, or ask the keeper to free USDC and withdraw again\. \(vault error 9\)/);
+  // Code 11 raised by the USDC asset contract (a deauthorized balance) is not the vault's CatchUp 11.
+  const asset = `HostError: Error(Contract, #11)\n   0: [Diagnostic Event] contract:${TESTNET.vault}, topics:[error, Error(Contract, #11)], data:["contract call failed", transfer, []]\n   1: [Failed Diagnostic Event (not emitted)] contract:${TESTNET.usdc.contract}, topics:[error, Error(Contract, #11)], data:["failing with contract error", 11]`;
+  assert.equal(vault.vaultError(new Error(asset)), "HostError: Error(Contract, #11)");
+  assert.match(vault.vaultError(vaultFailure(11)), /catch up on fee accounting.*\(vault error 11\)/);
   assert.match(vault.vaultError(vaultFailure(6)), /paused/);
   assert.match(vault.vaultError(vaultFailure(14)), /0\.5% bound/);
   // Simulated against testnet: a deposit without the USDC line fails in the SAC with #13.

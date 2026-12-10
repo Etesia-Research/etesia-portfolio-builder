@@ -33,7 +33,8 @@ export async function quantRequest(path: string, body?: unknown, signal?: AbortS
     cache: "no-store", signal,
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `Quant request failed (${response.status})`);
+  // The status goes with the error, so a caller can tell an answer that cannot change (404) from a passing one.
+  if (!response.ok) throw Object.assign(new Error(result.error || `Quant request failed (${response.status})`), { status: response.status });
   return result;
 }
 

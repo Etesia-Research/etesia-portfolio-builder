@@ -7,7 +7,7 @@ import NetworkSwitch from "@/components/NetworkSwitch";
 import SharesInWallet from "@/components/SharesInWallet";
 import { AuditWarning, ContractStatus, LiveMetrics } from "@/components/VaultLive";
 import { builderHref, depositsOpen, findVault, vaultHref } from "@/lib/vaults";
-import { INDEXED_LIMIT, METRICS_REFRESH_SECONDS, SHARE_DECIMALS, auditWarningShown, freshness, fromUnits, minBound, maxBound, sample, supplyAccrual, toUnits, vaultClient } from "@/lib/vault";
+import { INDEXED_LIMIT, METRICS_REFRESH_SECONDS, SHARE_DECIMALS, auditWarningShown, freshness, fromUnits, minBound, maxBound, sample, supplyAccrual, toUnits, vaultClient, vaultPnl } from "@/lib/vault";
 
 // A vault's page on one network (/<slug>/<network>): indexed metrics, wallet,
 // trustline, position and the bounded deposit / withdraw / redeem flows. Every
@@ -103,9 +103,9 @@ export function VaultMetrics({ indexed, client }) {
 }
 
 // D5-06: vault views from the indexer (D5-05 routes), each labelled fresh, stale, missing or unavailable.
-export function IndexedVault({ indexed, client }) {
-  const { net, eventDetail, targetLabel } = client;
-  const { summary, history, allocations, performance, events } = indexed;
+export function IndexedVault({ indexed, client, pool = null }) {
+  const { net, eventDetail, targetLabel, weightsLabel, fillLabel } = client;
+  const { summary, history, allocations, performance, events, orders, fills } = indexed;
   return <section className="execution-routes">
     <p className="data-note">Read from the Etesia indexer through the quant API, not from the contract. Stale means the view's snapshot or event cursor is older than 15 minutes; missing means the indexer has no data for that view.</p>
     <Panel title="Vault summary" view={summary}>{() => <>
@@ -159,6 +159,22 @@ export function IndexedVault({ indexed, client }) {
         note={performance.backtest ? `run ${performance.backtest.run_id} · ${performance.backtest.start} to ${performance.backtest.end} · simulated history, not vault results` : null} />
     </div>}</Panel>
 
+    <PnlPanel indexed={indexed} client={client} pool={pool} />
+
+    {/* D9-05: each published target (order) and each execute or unwind receipt (fill), with its transaction. */}
+    <Panel title="Order and fill history" view={orders}>{() => <div className="alloc-table"><table className="performance-table">
+      <caption>Published targets (orders) · newest {Math.min(10, orders.orders.length)} of {orders.orders.length}, each with the transactions that filled it</caption>
+      <thead><tr><th scope="col">Published</th><th scope="col">Weights</th><th scope="col">Tx</th><th scope="col">Fills</th></tr></thead>
+      <tbody>{orders.orders.slice(-10).reverse().map(o => <tr key={o.id}><th scope="row">{when(o.closed_at)}</th><td>epoch {o.epoch} · {weightsLabel(o.assets, o.weights)}</td>
+        <td>{txLink(o.tx_hash, net)}</td><td>{o.fills.length ? o.fills.map(hash => <span key={hash}>{txLink(hash, net)} </span>) : 'None'}</td></tr>)}</tbody>
+    </table></div>}</Panel>
+    <p role="status" className="data-note" style={statusColor(fills)}>{freshness(fills)}</p>
+    {usable(fills) && <div className="alloc-table"><table className="performance-table">
+      <caption>Execute and unwind receipts (fills) · newest {Math.min(10, fills.fills.length)} of {fills.fills.length}</caption>
+      <thead><tr><th scope="col">Time</th><th scope="col">Fill</th><th scope="col">Detail</th><th scope="col">Tx</th></tr></thead>
+      <tbody>{fills.fills.slice(-10).reverse().map(f => <tr key={f.id}><th scope="row">{when(f.closed_at)}</th><td>{f.kind}</td><td>{fillLabel(f)}</td><td>{txLink(f.tx_hash, net)}</td></tr>)}</tbody>
+    </table></div>}
+
     <Panel title="Rebalance and Blend-yield events" view={events}>{() => events.events.length === 0 ? <p className="data-note">No rebalance or yield events indexed yet.</p> : <div className="alloc-table"><table className="performance-table">
       <caption>Newest {Math.min(20, events.events.length)} of the latest {events.events.length} returned ({events.kinds.join(', ')})</caption>
       <thead><tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Detail</th><th scope="col">Tx</th></tr></thead>
@@ -167,6 +183,28 @@ export function IndexedVault({ indexed, client }) {
         <td>{eventDetail(e, history, allocations)}</td><td>{txLink(e.tx_hash, net)}</td></tr>)}</tbody>
     </table></div>}</Panel>
   </section>;
+}
+
+// D9-07: the PnL of specification 13 (lib/vault.ts vaultPnl), each figure with its two ledgers or why it is not available.
+export function PnlPanel({ indexed, client, pool }) {
+  const { net } = client;
+  const xlm = net.assets.XLM;
+  const pnl = vaultPnl(indexed, { vault: net.vault, usdc: net.usdc.contract, xlm: xlm?.address ?? '', usdcDecimals: net.usdc.decimals, xlmDecimals: xlm?.decimals ?? 7, pool });
+  const show = (figure, format) => figure.ok ? `${format(figure.value)} · ledgers ${figure.from} → ${figure.to}` : figure.reason;
+  const money = (value) => `${num(value)} USDC`;
+  return <>
+    <h4 style={{ marginTop: 24 }}>PnL · specification 13, over the indexed history window</h4>
+    <div className="execution-quote-list">
+      <Row label="PnL per share" value={show(pnl.perShare, money)} />
+      <Row label="Share-price return" value={show(pnl.return, pct)} />
+      <Row label="Vault PnL" value={show(pnl.vault, money)} />
+      <Row label="Short · proceeds" value={show(pnl.proceeds, money)} />
+      <Row label="Short · buy-back cost" value={show(pnl.buyBack, money)} />
+      <Row label="Short · borrow interest" value={show(pnl.interest, money)} />
+      <Row label="Short · open" value={show(pnl.openShort, money)} />
+    </div>
+    <p className="data-note">Per share: the indexer's share price, cut to the 7 decimals of USDC (specification 13 reads it at 12 decimals). Vault PnL: equity at the last snapshot less equity at the first, less deposits, plus withdrawals in between. Short leg: USDC from selling borrowed XLM, USDC spent buying back XLM that is repaid, borrow interest and the open short, valued at the last snapshot's mark.</p>
+  </>;
 }
 
 // The indexed position next to the contract read of the same shares.
@@ -179,7 +217,10 @@ export function IndexedPosition({ view, contractShares }) {
   </>;
 }
 
-export function AmountForm({ client, kind, max, disabled, onSubmit, onReport, initial = '' }) {
+// Beside the report button (text approved by the user).
+export const REPORT_NOTE = "Your wallet asks you to sign a message, not a transaction. It names this vault, your address, the amount and an expiry, and moves no funds. The keeper acts only on a report signed by the account that holds the shares.";
+
+export function AmountForm({ client, kind, max, maxReason = null, disabled, onSubmit, onReport, initial = '' }) {
   const { net, preview, vaultError } = client;
   const [amount, setAmount] = useState(initial);
   const [quote, setQuote] = useState(null);
@@ -201,15 +242,18 @@ export function AmountForm({ client, kind, max, disabled, onSubmit, onReport, in
     {max != null && <div className="quick-amounts"><button className="qa" disabled={disabled || max <= BigInt(0)} onClick={() => { setAmount(fromUnits(max, net.usdc.decimals)); setError(null); }}>MAX {usdc(max, net)}</button></div>}
     {overMax && (kind === 'deposit'
       ? <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>Above the USDC balance of {usdc(max, net)}.</p>
-      : <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>This account can withdraw up to {usdc(max, net)} now. The rest waits for the keeper to free USDC in the vault: withdraw the maximum now, and try again later for the rest.</p>)}
-    {overMax && kind === 'withdraw' && onReport && <button className="btn ghost" disabled={disabled} onClick={() => onReport(units)}>Ask the keeper to free {usdc(units, net)}</button>}
+      : <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>{maxReason ? `Max withdraw read as 0: ${maxReason}` : `This account can withdraw up to ${usdc(max, net)} now. For more, ask the keeper to free USDC, then withdraw again.`}</p>)}
+    {overMax && kind === 'withdraw' && onReport && <>
+      <button className="btn ghost" disabled={disabled} onClick={() => onReport(units)}>Sign and ask the keeper to free {usdc(units, net)}</button>
+      <p className="data-note">{REPORT_NOTE}</p>
+    </>}
     {quote?.amount === amount && <p className="data-note">Simulation preview · {kind === 'deposit'
       ? `${quote.amount} USDC ≈ ${shares(quote.shares)}; minimum accepted ${shares(minBound(quote.shares))} (0.5% bound)`
       : `${quote.amount} USDC burns ≈ ${shares(quote.shares)}; maximum accepted ${shares(maxBound(quote.shares))} (0.5% bound)`}. Nothing signed yet; the bound is re-read before signing.</p>}
     {error && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{error}</p>}
     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
       <button className="btn ghost" disabled={disabled || !valid} onClick={onPreview}>Preview</button>
-      <button className="btn" disabled={disabled || !quote || quote.amount !== amount} onClick={() => onSubmit(amount)}>Sign &amp; {kind}</button>
+      <button className="btn" disabled={disabled || !valid || !quote || quote.amount !== amount} onClick={() => onSubmit(amount)}>Sign &amp; {kind}</button>
     </div>
   </div>;
 }
@@ -224,8 +268,9 @@ export function WithdrawReportStatus({ report, net }) {
     : report.status === 'available' ? `The vault can pay this amount now: max withdraw ${amount(report.max_withdraw)}${at}. Withdraw it now.`
     : report.status === 'served' ? `The keeper has freed USDC: this account can withdraw up to ${amount(report.max_withdraw)} now${at}.`
     : report.status === 'closed' ? 'The request is closed: its hold ended or the share balance fell. Report again if a withdraw is still above the maximum.'
-    : report.status === 'refused' ? `The keeper refused the request on its own chain check${report.detail ? `: ${report.detail}` : ''}.`
-    : `Reported to the keeper (request ${report.id}): it frees USDC for up to ${amount(report.serving_up_to)}; max withdraw now ${amount(report.max_withdraw)}${at}. This page checks again every ${METRICS_REFRESH_SECONDS} seconds.`;
+    : report.status === 'refused' ? `The keeper refused the request on its own chain check${report.detail ? `: ${report.detail.replace(/\.$/, '')}` : ''}.`
+    : !WAITING.has(report.status) ? `The keeper answered with a status this page does not know (${report.status}), so it stopped checking. Report again if a withdraw is still above the maximum.`
+    : `Reported to the keeper (request ${report.id}): it frees USDC for up to ${amount(report.serving_up_to)}; max withdraw now ${amount(report.max_withdraw)}${at}. This page checks again every ${METRICS_REFRESH_SECONDS} seconds.${report.lastCheck ? ` Last check failed: ${report.lastCheck}` : ''}`;
   return <p role="status" className="data-note" style={report.error ? { color: 'var(--bad)' } : undefined}>{text}</p>;
 }
 const WAITING = new Set(['accepted', 'open', 'acting']);
@@ -307,7 +352,10 @@ export default function VaultDesk({ slug, network }) {
     const interval = setInterval(() => readWithdrawReport(reportId).then((answer) => {
       setWithdrawReport(answer);
       if (answer.status === 'served') refresh();
-    }).catch(() => {}), METRICS_REFRESH_SECONDS * 1000);
+      // An answer that cannot change (a 4xx other than 429: the report is gone) stops the polling and says why;
+      // a passing failure (429, 5xx, no answer) keeps it, with the last failed check shown.
+    }).catch((err) => setWithdrawReport((last) => err?.status >= 400 && err.status < 500 && err.status !== 429
+      ? { error: vaultError(err) } : { ...last, lastCheck: vaultError(err) })), METRICS_REFRESH_SECONDS * 1000);
     return () => clearInterval(interval);
   }, [reportId, readWithdrawReport, refresh]);
 
@@ -381,7 +429,7 @@ export default function VaultDesk({ slug, network }) {
         {position && <div className="execution-quote-list">
           <Row label="Vault shares" value={shares(position.shares)} note="balance(owner) · contract token, 12 decimals" />
           <Row label="Share value" value={usdc(position.value, net)} note="convert_to_assets(balance)" />
-          <Row label="Max withdraw" value={usdc(position.maxWithdraw, net)} note="max_withdraw(owner) · within the vault's debt and health bounds while a short is open" />
+          <Row label="Max withdraw" value={usdc(position.maxWithdraw, net)} note={`max_withdraw(owner) · the vault's USDC on hand plus the collateral it can release, within its debt bound while a short is open${position.maxWithdrawReason ? ` · Max withdraw read as 0: ${position.maxWithdrawReason}` : ''}`} />
           <Row label="Vault liquid USDC" value={usdc(position.liquid, net)} note="liquid_assets()" />
           <Row label="Deposits" value={position.paused ? 'Paused' : 'Open'} note="state().paused" />
           <IndexedPosition view={indexed.position} contractShares={position.shares} />
@@ -401,10 +449,10 @@ export default function VaultDesk({ slug, network }) {
         </div>
         <div className="col">
           <h5>② Partial withdraw · withdraw_bounded</h5>
-          <AmountForm client={client} kind="withdraw" max={position?.maxWithdraw ?? null} disabled={!ready || !position || position.shares <= BigInt(0)} onSubmit={amount => run('withdraw', () => withdraw(address, amount))} onReport={onReport} />
+          <AmountForm client={client} kind="withdraw" max={position?.maxWithdraw ?? null} maxReason={position?.maxWithdrawReason ?? null} disabled={!ready || !position || position.shares <= BigInt(0)} onSubmit={amount => run('withdraw', () => withdraw(address, amount))} onReport={onReport} />
           <WithdrawReportStatus report={withdrawReport} net={net} />
           <h5 style={{ marginTop: 24 }}>③ Full exit · redeem_bounded</h5>
-          <p className="data-note">Redeems the whole share balance for USDC, accepting at least 0.5% below preview_redeem. It fails with a liquidity error if the value of your shares is above your max withdraw.</p>
+          <p className="data-note">Redeems the whole share balance for USDC, accepting at least 0.5% below preview_redeem. It fails if the value of your shares is above your max withdraw.</p>
           <button className="btn" disabled={!ready || !position || position.shares <= BigInt(0)} onClick={() => run('exit', () => exitAll(address))}>Sign &amp; redeem all shares</button>
         </div>
       </section>
@@ -424,7 +472,7 @@ export default function VaultDesk({ slug, network }) {
 
     {/* The detailed indexed views come after the deposit desk, so the deposit is reached directly. */}
     <div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">{!(connected && address) ? '03' : receipts.length ? '07' : '06'}</span><h2>Vault — indexed history and events</h2><span className="meta">Indexer · flagship vault</span></div>
-    <IndexedVault indexed={indexed} client={client} />
+    <IndexedVault indexed={indexed} client={client} pool={live.metrics?.pool ?? null} />
     <footer className="data-footer"><span>ETESIA RESEARCH</span><span>{net.label} · vault {net.vault} · position values read from the contract · vault metrics from the indexer, labelled by freshness</span></footer>
   </div>;
 }

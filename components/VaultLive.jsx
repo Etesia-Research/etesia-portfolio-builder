@@ -8,7 +8,9 @@ const contractLink = (id, net) => <a href={`${net.explorerUrl}/contract/${id}`} 
 
 function Line({ label, read, show, source }) {
   const value = !read ? 'Reading the chain…' : read.ok ? show(read.value) : read.reason;
-  const note = read?.ok ? `${source} · ledger ${read.ledger}` : source;
+  // A figure from several reads (the health factor) names the span of their ledgers.
+  const first = read?.ok ? read.value?.firstLedger : null;
+  const note = read?.ok ? `${source} · ${first != null && first !== read.ledger ? `ledgers ${first}–${read.ledger}` : `ledger ${read.ledger}`}` : source;
   return <div className="execution-quote" data-metric={label}><strong>{label}</strong><span>{value}</span><span className="data-note">{note}</span></div>;
 }
 
@@ -34,9 +36,10 @@ export function LiveMetrics({ metrics, net, assetSymbol }) {
       <Line label="Collateral" read={m.collateral} show={usdc} source="USDC collateral in the Blend pool, holdings()" />
       <Line label="Debt" read={m.debts} show={(list) => list.length ? list.map((d) => amount(d.asset, d.amount)).join(' · ') : 'None'} source="debt in the Blend pool, holdings()" />
       <Line label="Short size" read={m.short} source="XLM debt, holdings(); valued at the pricing contract's mark"
-        show={(s) => s.amount === BigInt(0) ? 'No short open' : `${fromUnits(s.amount, net.assets.XLM?.decimals ?? 7)} XLM${s.value != null ? ` ≈ ${usdc(s.value)} (mark at ledger ${s.markLedger})` : ''}`} />
+        show={(s) => s.amount === BigInt(0) ? 'No short open' : `${fromUnits(s.amount, net.assets.XLM?.decimals ?? 7)} XLM${s.value != null ? ` ≈ ${usdc(s.value)} (mark at ledger ${s.markLedger})` : s.valueReason ? ` · USDC value ${s.valueReason}` : ''}`} />
       <Line label="Health factor" read={m.health} source="effective collateral ÷ effective debt on the Blend pool's oracle"
-        show={(h) => h === 'no-debt' ? 'No debt open' : `${(Number(h.collateral * BigInt(10000) / h.debt) / 10000).toFixed(4)} · floor ${(h.floorBps / 10000).toFixed(4)}`} />
+        show={(h) => h === 'no-debt' ? 'No debt open' : h.debt <= BigInt(0) ? 'Not available: no debt to divide by'
+          : `${(Number(h.collateral * BigInt(10000) / h.debt) / 10000).toFixed(4)} · floor ${(h.floorBps / 10000).toFixed(4)}`} />
     </div>
   </section>;
 }

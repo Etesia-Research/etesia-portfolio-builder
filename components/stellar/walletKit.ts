@@ -187,6 +187,18 @@ export async function signTx(xdr: string, passphrase: string = network.passphras
   }
 }
 
+// Sign a SEP-53 message with the connected wallet, on the page's network and only
+// after the wallet's network has been checked (kit.signMessage, SEP-43 options:
+// _dist/sdk/kit.d.ts). The wallet's own failure is passed on unchanged.
+export async function signMessage(message: string): Promise<string> {
+  const address = useStellarWalletStore.getState().address;
+  if (!address) throw new Error("Connect a wallet before signing.");
+  await assertNetwork();
+  const { kit } = await getKit();
+  const { signedMessage } = await kit.signMessage(message, { networkPassphrase: network.passphrase, address });
+  return signedMessage;
+}
+
 export async function connectWallet(_kind?: string): Promise<string> {
   const setStore = useStellarWalletStore.getState().set;
   setStore((s) => {

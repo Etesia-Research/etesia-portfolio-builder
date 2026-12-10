@@ -42,7 +42,7 @@ export const VAULTS: Vault[] = [
     strategy: "A systematic, long-only trend-following strategy with risk-parity allocation across XLM, AQUA, ETH and BTC. Capital outside the trend positions is held in USTRY reserves and USDC and XLM buffers.",
     // Wording approved by the user in piece 15 ("Full copy (Recommended)").
     launchStrategy: "A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool. Capital outside the trend positions is held in USTRY reserves and USDC and XLM buffers.",
-    longShort: "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. While a short is open, a withdrawal is limited to the maximum shown; the rest is paid once the keeper has freed USDC.",
+    longShort: "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. A withdrawal is paid only from the vault's USDC on hand and the USDC collateral it can release, up to the maximum shown; while a short is open, its debt bound can lower that maximum. For more, ask the keeper to free USDC, then withdraw again.",
     networks: { mainnet: null, testnet: TESTNET },
     deposits: { mainnet: false, testnet: true },
   },

@@ -14,7 +14,7 @@ function load(file, imports = {}, globals = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
   const module = { exports: {} };
-  new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? require(name), module, module.exports, ...Object.values(globals));
+  new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? (name === "@/lib/guard" ? load("lib/guard.ts") : require(name)), module, module.exports, ...Object.values(globals));
   return module.exports;
 }
 const testnetManifest = require("../data/testnet-manifest.json");
@@ -217,13 +217,24 @@ test("S30: only the Builder's own pages may call the route, and each client is l
   assert.equal(r.calls.length, 0);
   // Behind the proxy the public host is the forwarded one.
   assert.equal((await r.post("quote", body, { origin: "https://builder.example", host: "proxy.internal", "x-forwarded-host": "builder.example" })).status, 201);
-  const client = (ip) => ({ origin: "https://builder.example", host: "builder.example", "x-forwarded-for": `${ip}, 10.0.0.1` });
-  for (let i = 0; i < 60; i++) assert.equal((await r.post("quote", body, client("203.0.113.7"))).status, 201);
+  // M4: the forwarded host is compared after normalising its case, a default port and a comma-separated list.
+  for (const forwarded of ["Builder.Example", "builder.example:443", "builder.example, proxy.internal", "proxy.internal, BUILDER.example:443"])
+    assert.equal((await r.post("quote", body, { origin: "https://builder.example", host: "proxy.internal", "x-forwarded-host": forwarded })).status, 201, forwarded);
+  assert.equal((await r.post("quote", body, { origin: "https://builder.example", host: "proxy.internal", "x-forwarded-host": "builder.example:8443" })).status, 403);
+  // The client is X-Real-IP, the header Railway's proxy sets; X-Forwarded-For, which a script writes itself, is not read.
+  const client = (ip, spoofed = "") => ({ origin: "https://builder.example", host: "builder.example", "x-real-ip": ip, ...(spoofed && { "x-forwarded-for": spoofed }) });
+  const counted = r.calls.length;
+  for (let i = 0; i < 60; i++) assert.equal((await r.post("quote", body, client("203.0.113.7", `192.0.2.${i}`))).status, 201);
+  assert.equal(r.calls.length, counted + 60);
   const sent = r.calls.length;
-  const limited = await r.post("quote", body, client("203.0.113.7"));
+  const limited = await r.post("quote", body, client("203.0.113.7", "192.0.2.200"));
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get("Retry-After")) > 0 && Number(limited.headers.get("Retry-After")) <= 60);
   assert.equal(r.calls.length, sent);
   // Another client keeps its own count.
   assert.equal((await r.post("quote", body, client("198.51.100.4"))).status, 201);
+  // Without X-Real-IP every caller shares one stated bucket, whatever X-Forwarded-For says.
+  const shared = route({ replies: Array.from({ length: 70 }, () => ({ status: 201, body: QUOTE })) });
+  for (let i = 0; i < 60; i++) assert.equal((await shared.post("quote", body, { origin: "http://localhost", host: "localhost", "x-forwarded-for": `192.0.2.${i}` })).status, 201);
+  assert.equal((await shared.post("quote", body, { origin: "http://localhost", host: "localhost", "x-forwarded-for": "198.51.100.9" })).status, 429);
 });

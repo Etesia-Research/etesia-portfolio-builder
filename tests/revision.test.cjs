@@ -38,7 +38,9 @@ const MISSING = "HostError: Error(WasmVm, MissingValue)";
 // { value, ledger } or { error }, or a function of the call's native args;
 // `code` answers the instance ledger entry by role. scValToNative passes the
 // scripted values through, so the views return what the SDK would decode.
-function chain({ views = {}, code = {}, net = TESTNET, quant = async () => ({}) } = {}) {
+// `closeTimes` answers getLedgers by ledger (default NOW; null: outside the RPC's history);
+// `signMessage` stands for the wallet's SEP-53 signature.
+function chain({ views = {}, code = {}, net = TESTNET, quant = async () => ({}), closeTimes = {}, signMessage } = {}) {
   const roles = { [net.vault]: "vault", [net.pricing]: "pricing", [ADAPTER]: "adapter", [POOL]: "pool", [ORACLE]: "oracle" };
   const calls = [];
   class Contract extends sdk.Contract {
@@ -59,11 +61,15 @@ function chain({ views = {}, code = {}, net = TESTNET, quant = async () => ({}) 
       const executable = entry.hash ? { type: "contractExecutableWasm", wasmHash: { value: Buffer.from(entry.hash, "hex") } } : { type: entry.type };
       return { latestLedger: entry.ledger, entries: [{ val: { value: { val: { type: "scvContractInstance", value: { executable } } } } }] };
     }
+    async getLedgers({ startLedger }) {
+      return { ledgers: closeTimes[startLedger] === null ? [] : [{ sequence: startLedger, ledgerCloseTime: String(closeTimes[startLedger] ?? NOW) }] };
+    }
+    async getLatestLedger() { return { sequence: 200, closeTime: String(NOW) }; }
   }
   const lib = load("lib/vault.ts", {
     "@stellar/stellar-sdk": { ...sdk, Contract, scValToNative: (v) => v && typeof v === "object" && "__native" in v ? v.__native : sdk.scValToNative(v), rpc: { ...sdk.rpc, Server } },
     "@/lib/network": network,
-    "@/components/stellar/walletKit": { signTx: async () => { throw new Error("not used"); } },
+    "@/components/stellar/walletKit": { signTx: async () => { throw new Error("not used"); }, signMessage: signMessage ?? (async () => { throw new Error("not used"); }) },
     "@/lib/quant": { quantRequest: quant },
   });
   return { lib, client: lib.vaultClient(net), calls };
@@ -177,15 +183,16 @@ const shortViews = (overrides = {}) => ({
 
 test("live metrics: NAV, share price, supply, holdings, collateral, debt, short and health factor, each with the ledger it was read at, refreshed every 60 seconds", async () => {
   const { lib, client, calls } = chain({ views: shortViews() });
-  const m = await client.readMetrics(NOW);
+  const m = await client.readMetrics();
   assert.deepEqual([m.nav, m.pps, m.supply].map(r => [r.value, r.ledger]), [[25000000000n, 101], [1002000000000n, 102], [24950099800399201n, 103]]);
   // The price per share is convert_to_assets of one whole share (10^17 units at 12 decimals).
   assert.deepEqual(calls.find(c => c.fn === "convert_to_assets").args, [10n ** 17n]);
   assert.deepEqual([m.collateral.value, m.collateral.ledger], [100000000000n, 104]);
   assert.deepEqual(m.debts.value, [{ asset: XLM, amount: 722000000000n }]);
   // The short is the XLM debt, valued at the mark: 72,200 XLM × 0.1 = 7,220 USDC.
-  assert.deepEqual(m.short, { ok: true, value: { amount: 722000000000n, value: 72200000000n, markLedger: 106 }, ledger: 104 });
-  assert.deepEqual(m.health, { ok: true, value: { collateral: 95000000000n, debt: 76000000000n, floorBps: 11000 }, ledger: 109 });
+  assert.deepEqual(m.short, { ok: true, value: { amount: 722000000000n, value: 72200000000n, markLedger: 106, valueReason: null }, ledger: 104 });
+  // N4: the health factor comes from several reads, so it names the span of their ledgers.
+  assert.deepEqual(m.health, { ok: true, value: { collateral: 95000000000n, debt: 76000000000n, floorBps: 11000, firstLedger: 107 }, ledger: 109 });
   assert.equal(lib.METRICS_REFRESH_SECONDS, 60);
   const html = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: m, net: TESTNET, assetSymbol: client.assetSymbol })));
   assert.ok(html.includes(`Live metrics · read from the ${TESTNET.label} contracts every 60 seconds`));
@@ -195,24 +202,24 @@ test("live metrics: NAV, share price, supply, holdings, collateral, debt, short 
   assert.ok(html.includes("Collateral 10000 USDC USDC collateral in the Blend pool, holdings() · ledger 104"));
   assert.ok(html.includes("Debt 72200 XLM debt in the Blend pool, holdings() · ledger 104"));
   assert.ok(html.includes("Short size 72200 XLM ≈ 7220 USDC (mark at ledger 106)"));
-  assert.ok(html.includes("Health factor 1.2500 · floor 1.1000 effective collateral ÷ effective debt on the Blend pool's oracle · ledger 109"));
+  assert.ok(html.includes("Health factor 1.2500 · floor 1.1000 effective collateral ÷ effective debt on the Blend pool's oracle · ledgers 107–109"), html);
   assert.ok(html.includes("Holdings USDC 500 · 0 · 10000 · 0 | XLM 0 · 0 · 0 · 72200"));
 });
 
 test("with no debt open, the short and the health factor say so; a missing view leaves its figures not available, never zero", async () => {
   const { lib, client } = chain({ views: shortViews({ "pool.get_positions": { value: { collateral: {}, liabilities: {}, supply: { 0: 5n } }, ledger: 107 },
     "vault.holdings": { value: [{ asset: USDC, spot: 5000000000n, supply: 5n, collateral: 0n, debt: 0n }], ledger: 104 } }) });
-  const m = await client.readMetrics(NOW);
+  const m = await client.readMetrics();
   assert.deepEqual([m.health.value, m.short.value.amount, m.debts.value], ["no-debt", 0n, []]);
   const render = (metrics) => textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics, net: TESTNET, assetSymbol: client.assetSymbol })));
   const none = render(m);
   assert.ok(none.includes("Short size No short open") && none.includes("Health factor No debt open") && none.includes("Debt None"));
   // A vault without a pool: no debt can be open.
   const nopool = chain({ views: shortViews({ "vault.config": { value: { ...CONFIG, pool: null }, ledger: 105 } }) });
-  assert.equal((await nopool.client.readMetrics(NOW)).health.value, "no-debt");
+  assert.equal((await nopool.client.readMetrics()).health.value, "no-debt");
   // A deployment without holdings(): the figures read from it are not available.
   const old = chain({ views: shortViews({ "vault.holdings": undefined }) });
-  const missing = await old.client.readMetrics(NOW);
+  const missing = await old.client.readMetrics();
   for (const key of ["holdings", "collateral", "debts", "short"]) assert.deepEqual(missing[key], { ok: false, reason: "Not available: the deployed code has no holdings() view" }, key);
   const html = render(missing);
   assert.ok(html.includes("Collateral Not available: the deployed code has no holdings() view") && html.includes("Short size Not available"));
@@ -235,7 +242,7 @@ test("health factor: not available on a stale, missing, non-positive or future o
   assert.deepEqual(lib.blendHealth([USDC, XLM], RESERVES, { collateral: { 0: 1n }, liabilities: {} }, { [USDC]: PRICES[USDC] }, NOW, 3600n).debt, 0n);
   // Through the client: the oracle's missing price makes the health factor not available, with the reason.
   const stale = chain({ views: shortViews({ "oracle.lastprice": ([, asset]) => ({ value: asset === XLM ? null : PRICES[USDC], ledger: 108 }) }) });
-  assert.deepEqual((await stale.client.readMetrics(NOW)).health, { ok: false, reason: "Not available: the Blend pool's oracle has no usable price for a position the vault holds" });
+  assert.deepEqual((await stale.client.readMetrics()).health, { ok: false, reason: "Not available: the Blend pool's oracle has no usable price for a position the vault holds at the close of ledger 108" });
 });
 
 test("every error of the vault's enum has its own message, Locked 21 and Schema 22 included", () => {
@@ -267,7 +274,10 @@ test("every error of the vault's enum has its own message, Locked 21 and Schema 
 const ACCOUNT = { funded: true, trustline: true, balance: "100.0000000", xlm: "10.0000000" };
 function desk(registry, net, { seed = { 0: ACCOUNT }, effects = false, client = {} } = {}) {
   let hooks = 0;
-  const useState = (init) => { const i = hooks++; return [i in seed && init === null ? seed[i] : typeof init === "function" ? init() : init, () => {}]; };
+  // Each state update is recorded with the state's index, a functional one applied to the rendered value.
+  const sets = [];
+  const useState = (init) => { const i = hooks++; const value = i in seed && init === null ? seed[i] : typeof init === "function" ? init() : init;
+    return [value, (next) => sets.push({ i, value: typeof next === "function" ? next(value) : next })]; };
   const intervals = [];
   const { lib } = chain({ net });
   const reads = { ...lib, vaultClient: (n) => ({ ...lib.vaultClient(n), readMetrics: async () => ({}), readStatus: async () => null, readIndexed: async () => ({}),
@@ -278,7 +288,7 @@ function desk(registry, net, { seed = { 0: ACCOUNT }, effects = false, client = 
     "@/stores/useStellarWalletStore": { __esModule: true, default: sel => sel({ address: sdk.Keypair.random().publicKey(), connected: true }) },
     "@/components/stellar/walletKit": { initWalletKit() {}, connectWallet() {}, disconnectWallet() {} } },
     { window: { location: { search: "?amount=12.5" } }, setInterval: (fn, ms) => { intervals.push({ fn, ms }); return 0; }, clearInterval() {} });
-  return { mod, lib, intervals, html: (network) => (hooks = 0, renderToStaticMarkup(React.createElement(mod.default, { slug: "stellar_tf_vault", network }))) };
+  return { mod, lib, intervals, sets, html: (network) => (hooks = 0, renderToStaticMarkup(React.createElement(mod.default, { slug: "stellar_tf_vault", network }))) };
 }
 const vaults = load("lib/vaults.ts", { "@/lib/network": network });
 // The registry once mainnet has its entry: a fresh module, so depositsOpen reads this list.
@@ -310,8 +320,8 @@ test("deposits stay off on mainnet with its registry entry present, while testne
 
 test("the desk shows the long/short copy and the audit warning with the deposit flow, and has no in-kind redemption", () => {
   const page = desk(vaults, TESTNET).html("testnet");
-  assert.ok(page.includes(vaults.VAULTS[0].longShort));
-  assert.equal(vaults.VAULTS[0].longShort, "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. While a short is open, a withdrawal is limited to the maximum shown; the rest is paid once the keeper has freed USDC.");
+  assert.ok(textOf(page).includes(vaults.VAULTS[0].longShort));
+  assert.equal(vaults.VAULTS[0].longShort, "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. A withdrawal is paid only from the vault's USDC on hand and the USDC collateral it can release, up to the maximum shown; while a short is open, its debt bound can lower that maximum. For more, ask the keeper to free USDC, then withdraw again.");
   // The status is not read yet: the warning shows, inside the deposit column.
   const column = page.split("① Deposit USDC")[1].split("② Partial withdraw")[0];
   assert.ok(column.includes("⚠ Audit underway</strong> The external audit of the Etesia vault contracts is not complete yet."), column);
@@ -320,12 +330,12 @@ test("the desk shows the long/short copy and the audit warning with the deposit 
     assert.ok(!fs.readFileSync(path.join(root, dir, file), "utf8").includes("redeem_in_kind"), `${dir}/${file}`);
 });
 
-test("a withdraw above the maximum shows the maximum and that the rest waits for the keeper", () => {
+test("a withdraw above the maximum shows the maximum and that the holder can ask the keeper, then withdraw again", () => {
   const { mod, lib } = desk(vaults, TESTNET);
   const client = { net: TESTNET, preview: async () => 0n, vaultError: String };
   const form = (initial) => textOf(renderToStaticMarkup(React.createElement(mod.AmountForm, { client, kind: "withdraw", max: 250000000n, initial, onSubmit() {} })));
   const above = form("30");
-  assert.ok(above.includes("This account can withdraw up to 25 USDC now. The rest waits for the keeper to free USDC in the vault: withdraw the maximum now, and try again later for the rest."), above);
+  assert.ok(above.includes("This account can withdraw up to 25 USDC now. For more, ask the keeper to free USDC, then withdraw again."), above);
   assert.ok(!form("25").includes("can withdraw up to"));
   assert.equal(lib.fromUnits(250000000n, 7), "25");
 });
@@ -348,25 +358,61 @@ const find = (node, test) => !node || typeof node !== "object" ? null : test(nod
   : [].concat(node.props?.children ?? []).reduce((found, child) => found ?? find(child, test), null);
 const textIn = (node) => typeof node === "string" || typeof node === "number" ? String(node) : !node || typeof node !== "object" ? "" : [].concat(node.props?.children ?? []).map(textIn).join("");
 
-test("a withdraw above the maximum is reported to the keeper with the owner and the amount, on the user's request", async () => {
-  // The client sends the owner and the amount in USDC base units to the quant route, and reads a report by its id.
-  const sent = [];
-  const { client } = chain({ quant: async (path, body) => { sent.push({ path, body }); return { status: "accepted", id: 17 }; } });
-  const owner = sdk.Keypair.random().publicKey();
+test("a withdraw above the maximum is reported to the keeper, signed by the owner's wallet, on the user's request", async () => {
+  // The wallet signs design.md 2.0's seven lines under SEP-53; the body carries the owner, the amount in USDC base
+  // units, the expiry (the latest ledger's close + 600 s), the nonce and the signature, never the message.
+  const sent = [], signed = [];
+  const key = sdk.Keypair.random(), owner = key.publicKey();
+  const { lib, client } = chain({ quant: async (path, body) => { sent.push({ path, body }); return { status: "accepted", id: 17 }; },
+    signMessage: async (message) => { signed.push(message); return Buffer.from(key.signMessage(message)).toString("base64"); } });
   assert.deepEqual(await client.reportWithdraw(owner, 300000000n), { status: "accepted", id: 17 });
   await client.readWithdrawReport(17);
-  assert.deepEqual(sent, [{ path: "vaults/flagship/withdraw-reports", body: { owner, amount: "300000000" } }, { path: "vaults/flagship/withdraw-reports/17", body: undefined }]);
+  const body = sent[0].body;
+  assert.deepEqual(Object.keys(body), ["owner", "amount", "expires", "nonce", "signature"]);
+  assert.deepEqual([body.owner, body.amount, body.expires], [owner, "300000000", Number(NOW) + 600]);
+  assert.match(body.nonce, /^[0-9a-f]{32}$/);
+  assert.equal(signed[0], ["Etesia withdraw report", "network: testnet", `vault: ${TESTNET.vault}`, `owner: ${owner}`, "amount: 300000000", `expires: ${body.expires}`, `nonce: ${body.nonce}`].join("\n"));
+  assert.equal(signed[0], lib.reportMessage({ network: "testnet", vault: TESTNET.vault, owner, amount: 300000000n, expires: body.expires, nonce: body.nonce }));
+  assert.ok(key.verifyMessage(signed[0], Buffer.from(body.signature, "base64")));
+  assert.deepEqual(sent.map((c) => c.path), ["vaults/flagship/withdraw-reports", "vaults/flagship/withdraw-reports/17"]);
+  assert.equal(sent[1].body, undefined);
   // The form offers the report only for a withdraw above the maximum, and hands over the amount typed.
   const { mod } = desk(vaults, TESTNET, { seed: {} });
   const formClient = { net: TESTNET, preview: async () => 0n, vaultError: String };
   const reported = [];
   const form = (kind, initial) => mod.AmountForm({ client: formClient, kind, max: 250000000n, initial, onSubmit() {}, onReport: (units) => reported.push(units) });
-  const button = find(form("withdraw", "30"), (n) => n.type === "button" && textIn(n).startsWith("Ask the keeper"));
-  assert.equal(textIn(button), "Ask the keeper to free 30 USDC");
+  const above = form("withdraw", "30");
+  const button = find(above, (n) => n.type === "button" && textIn(n).startsWith("Sign and ask the keeper"));
+  assert.equal(textIn(button), "Sign and ask the keeper to free 30 USDC");
+  assert.ok(find(above, (n) => textIn(n) === mod.REPORT_NOTE));
+  assert.equal(mod.REPORT_NOTE, "Your wallet asks you to sign a message, not a transaction. It names this vault, your address, the amount and an expiry, and moves no funds. The keeper acts only on a report signed by the account that holds the shares.");
   button.props.onClick();
   assert.deepEqual(reported, [300000000n]);
   for (const [kind, initial] of [["withdraw", "25"], ["deposit", "30"]])
-    assert.equal(find(form(kind, initial), (n) => n.type === "button" && textIn(n).startsWith("Ask the keeper")), null, `${kind} ${initial}`);
+    assert.equal(find(form(kind, initial), (n) => n.type === "button" && textIn(n).startsWith("Sign and ask the keeper")), null, `${kind} ${initial}`);
+});
+
+test("a wallet that cannot sign, a declined signature or one that does not verify sends nothing to the keeper, never an unsigned report", async () => {
+  const key = sdk.Keypair.random(), owner = key.publicKey();
+  const other = sdk.Keypair.random();
+  const { lib } = chain();
+  for (const [name, sign, words] of [
+    ["Albedo", async () => { throw { code: -3, message: 'Albedo does not support the "signMessage" function' }; }, lib.REPORT_WALLET.unsupported],
+    ["declined", async () => { throw new Error("The user rejected this request."); }, lib.REPORT_WALLET.declined],
+    ["another key", async (m) => Buffer.from(other.signMessage(m)).toString("base64"), lib.REPORT_WALLET.mismatch],
+    ["the message unprefixed", async (m) => Buffer.from(key.sign(Buffer.from(m))).toString("base64"), lib.REPORT_WALLET.mismatch],
+    ["not base64", async () => "not a signature", lib.REPORT_WALLET.mismatch],
+  ]) {
+    const sent = [];
+    const { client } = chain({ quant: async (path, body) => { sent.push(body); return {}; }, signMessage: sign });
+    await assert.rejects(client.reportWithdraw(owner, 300000000n), { message: words }, name);
+    assert.equal(sent.length, 0, name);
+  }
+  assert.deepEqual(lib.REPORT_WALLET, {
+    unsupported: "This wallet cannot sign messages, so the report cannot be sent. Connect a wallet that signs messages to ask the keeper.",
+    declined: "The signature was declined in the wallet; nothing was sent to the keeper.",
+    mismatch: "The wallet's signature does not match this account and this report, so nothing was sent to the keeper.",
+  });
 });
 
 test("the keeper's answer to a withdraw report is shown for each status, and served offers the retry", () => {
@@ -381,7 +427,13 @@ test("the keeper's answer to a withdraw report is shown for each status, and ser
       "Reported to the keeper (request 17): it frees USDC for up to 40 USDC; max withdraw now 25 USDC at ledger 9. This page checks again every 60 seconds.");
   assert.equal(line({ status: "served", id: 17, max_withdraw: "400000000", ledger: 10 }), "The keeper has freed USDC: this account can withdraw up to 40 USDC now at ledger 10.");
   assert.equal(line({ status: "closed", id: 17 }), "The request is closed: its hold ended or the share balance fell. Report again if a withdraw is still above the maximum.");
-  assert.equal(line({ status: "refused", id: 17, detail: "max_withdraw read 0" }), "The keeper refused the request on its own chain check: max_withdraw read 0.");
+  // L4: the proxy hands over the refusal in the Builder's words (or none); the page adds no second period.
+  assert.equal(line({ status: "refused", id: 17, detail: "The amount is above the value of this account's shares." }), "The keeper refused the request on its own chain check: The amount is above the value of this account's shares.");
+  assert.equal(line({ status: "refused", id: 17, detail: null }), "The keeper refused the request on its own chain check.");
+  // L5: an answer this page does not know stops the checks and says so; a failed check while waiting is shown.
+  assert.equal(line({ status: "paused", id: 17 }), "The keeper answered with a status this page does not know (paused), so it stopped checking. Report again if a withdraw is still above the maximum.");
+  assert.ok(line({ status: "open", id: 17, amount: "1", serving_up_to: "1", max_withdraw: "0", lastCheck: "The keeper cannot be reached right now. Retry later." })
+    .endsWith("This page checks again every 60 seconds. Last check failed: The keeper cannot be reached right now. Retry later."));
 });
 
 test("an accepted withdraw report is polled every 60 seconds until it is served, which reads the position again", async () => {
@@ -414,4 +466,211 @@ test("with max_withdraw at zero the withdraw form stays open for a holder, so an
   assert.ok(holder.includes("Max withdraw") && holder.includes("0 USDC"));
   const empty = desk(vaults, TESTNET, { seed: { 0: ACCOUNT, 1: position(0n) } }).html("testnet");
   assert.equal(withdrawInput(empty), '<input type="text" inputMode="decimal" placeholder="0.00" disabled="" value=""/>');
+});
+
+// ---- Follow-up 15b ----
+
+test("L1: a price's age is judged at the close time of the read's ledger, not on the browser's clock", async () => {
+  const clock = Date.now;
+  try {
+    // The browser's clock reads NOW; ledger 109, where the latest price was read, closed an hour later: the price is stale there.
+    Date.now = () => Number(NOW) * 1000;
+    const late = chain({ views: shortViews(), closeTimes: { 109: NOW + 3600n } });
+    assert.deepEqual((await late.client.readMetrics()).health, { ok: false, reason: "Not available: the Blend pool's oracle has no usable price for a position the vault holds at the close of ledger 109" });
+    // The browser's clock is two hours ahead; the ledger closed at NOW: the price is fresh there.
+    Date.now = () => (Number(NOW) + 7200) * 1000;
+    assert.equal((await chain({ views: shortViews() }).client.readMetrics()).health.ok, true);
+    // A close time the RPC no longer holds is a reason, not a guess.
+    assert.deepEqual((await chain({ views: shortViews(), closeTimes: { 109: null } }).client.readMetrics()).health,
+      { ok: false, reason: "Not available: the close time of ledger 109 is not in the RPC's history" });
+  } finally { Date.now = clock; }
+});
+
+test("L2: the short's USDC value gives its reason when the mark cannot be read or is one the vault refuses", async () => {
+  const { lib, client } = chain({ views: shortViews({ "pricing.mark": { error: `HostError: Error(Contract, #11)` } }) });
+  const unread = (await client.readMetrics()).short;
+  assert.deepEqual(unread.value, { amount: 722000000000n, value: null, markLedger: null, valueReason: "Not available: HostError: Error(Contract, #11)" });
+  const html = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: { short: unread }, net: TESTNET, assetSymbol: client.assetSymbol })));
+  assert.ok(html.includes("Short size 72200 XLM · USDC value Not available: HostError: Error(Contract, #11)"), html);
+  // A mark older than the vault's max_price_age (3,600 s) at the close of its ledger: the vault would refuse it, so no value.
+  const old = chain({ views: shortViews({ "pricing.mark": (asset) => ({ value: { price: 10n ** 11n, timestamp: NOW - 3601n }, ledger: 106 }) }) });
+  const short = (await old.client.readMetrics()).short.value;
+  assert.equal(short.value, null);
+  assert.match(short.valueReason, /^Not available: the pricing contract's mark at ledger 106 is one the vault refuses .*max_price_age 3600 s\)$/);
+  const fresh = chain({ views: shortViews({ "pricing.mark": (asset) => ({ value: { price: 10n ** 11n, timestamp: NOW - 3600n }, ledger: 106 }) }) });
+  assert.equal((await fresh.client.readMetrics()).short.value.value, 72200000000n);
+});
+
+test("L3: the health factor and the short value round as the vault does, and collateral uses c_factor, debt l_factor", async () => {
+  const { lib } = chain();
+  const fl = (a, b, c) => a * b / c, ce = (a, b, c) => (a * b + c - 1n) / c;
+  // Rates off 10^12, factors that differ per side, and no division exact.
+  const reserves = { [USDC]: { config: { index: 0, c_factor: 9000000, l_factor: 9500000 }, data: { b_rate: 1100000000001n, d_rate: 1000000000000n }, scalar: 10n ** 7n },
+    [XLM]: { config: { index: 1, c_factor: 7500000, l_factor: 8000000 }, data: { b_rate: 1000000000000n, d_rate: 1050000000001n }, scalar: 10n ** 7n } };
+  const positions = { collateral: { 0: 100000000003n }, liabilities: { 1: 722000000007n } };
+  // An XLM price near 1, so that a unit lost in an inner rounding of the debt survives the last step.
+  const prices = { [USDC]: { price: 10000001n, timestamp: NOW }, [XLM]: { price: 10000003n, timestamp: NOW } };
+  const collateral = fl(fl(fl(100000000003n, 1100000000001n, 10n ** 12n), 9000000n, 10n ** 7n), 10000001n, 10n ** 7n);
+  const debt = ce(ce(ce(722000000007n, 1050000000001n, 10n ** 12n), 10n ** 7n, 8000000n), 10000003n, 10n ** 7n);
+  assert.deepEqual(lib.blendHealth([USDC, XLM], reserves, positions, prices, NOW, 3600n), { collateral, debt });
+  // The other rounding or factor would give other numbers here.
+  assert.notEqual(debt, fl(fl(fl(722000000007n, 1050000000001n, 10n ** 12n), 10n ** 7n, 8000000n), 10000003n, 10n ** 7n));
+  assert.notEqual(debt, ce(fl(fl(722000000007n, 1050000000001n, 10n ** 12n), 10n ** 7n, 8000000n), 10000003n, 10n ** 7n));
+  assert.notEqual(collateral, fl(fl(fl(100000000003n, 1100000000001n, 10n ** 12n), 9500000n, 10n ** 7n), 10000001n, 10n ** 7n));
+  // The short at a mark whose product does not divide: rounded up, as the vault values debt.
+  const odd = chain({ views: shortViews({ "pricing.mark": () => ({ value: { price: 100000000003n, timestamp: NOW }, ledger: 106 }) }) });
+  assert.equal((await odd.client.readMetrics()).short.value.value, ce(722000000000n, 100000000003n, 10n ** 7n * 10n ** 5n));
+});
+
+test("N1, N2: a zero debt or an unexpected failure leaves the figures not available, and the panels never stay unread", async () => {
+  // A liability on a reserve the vault does not price: no debt to divide by, said as such.
+  const outside = chain({ views: shortViews({ "pool.get_positions": { value: { collateral: { 0: 1n }, liabilities: { 7: 5n } }, ledger: 107 } }) });
+  assert.deepEqual((await outside.client.readMetrics()).health, { ok: false, reason: "Not available: the pool lists a debt on no reserve the vault prices" });
+  const { lib, client } = chain();
+  const render = (health) => textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: { health }, net: TESTNET, assetSymbol: client.assetSymbol })));
+  assert.ok(render({ ok: true, value: { collateral: 1n, debt: 0n, floorBps: 11000, firstLedger: 1 }, ledger: 2 }).includes("Health factor Not available: no debt to divide by"));
+  // An l_factor of 0 throws inside the health port: readMetrics still answers, every figure with the reason.
+  const zero = chain({ views: shortViews({ "pool.get_reserve": (asset) => ({ value: { ...RESERVES[asset], config: { ...RESERVES[asset].config, l_factor: 0 } }, ledger: 107 }) }) });
+  const m = await zero.client.readMetrics();
+  for (const key of ["nav", "pps", "supply", "holdings", "collateral", "debts", "short", "health"]) assert.match(m[key].reason, /^Not available: Division by zero/, key);
+  // A status read that throws outside its views answers too.
+  const broken = chain({ ...schema1, net: { ...TESTNET, adapter: "not-a-contract" } });
+  const status = await broken.client.readStatus();
+  assert.equal(status.vault.locked.ok, false);
+  assert.equal(lib.auditWarningShown(status), true);
+});
+
+test("N3: only the call's own missing function is a missing view; a missing instance or a nested error is not", async () => {
+  const { client } = chain({ views: { ...schema1.views, "vault.schema_version": undefined, "vault.locked": { error: "HostError: Error(Storage, MissingValue)" },
+    "vault.authority": { error: "HostError: Error(Contract, #7)\nEvent log: contract:CX, topics:[error, Error(WasmVm, MissingValue)], data:[\"trying to invoke non-existent contract function\"]" } } });
+  const status = await client.readStatus();
+  assert.deepEqual(status.vault.locked, { ok: false, reason: "Not available: HostError: Error(Storage, MissingValue)" });
+  assert.deepEqual(status.vault.authority, { ok: false, reason: "Not available: HostError: Error(Contract, #7)" });
+  assert.deepEqual(status.vault.schema, { ok: false, reason: "Not available: the deployed code has no schema_version() view" });
+});
+
+test("N8: Sign stays disabled once the amount is above the maximum, even after a preview of it", () => {
+  const formClient = { net: TESTNET, preview: async () => 0n, vaultError: String };
+  const sign = (max) => {
+    const { mod } = desk(vaults, TESTNET, { seed: { 1: { amount: "30", shares: 1n } } });
+    return find(mod.AmountForm({ client: formClient, kind: "withdraw", max, initial: "30", onSubmit() {} }), (n) => n.type === "button" && textIn(n).startsWith("Sign &"));
+  };
+  assert.equal(sign(250000000n).props.disabled, true);
+  assert.equal(sign(400000000n).props.disabled, false);
+});
+
+test("L5: polling stops on an answer that cannot change and says why; a passing failure keeps it and shows the last failed check", async () => {
+  const failing = (status, message) => ({ readWithdrawReport: async () => { throw Object.assign(new Error(message), { status }); }, readPosition: async () => null });
+  const after = async (status, message) => {
+    const d = desk(vaults, TESTNET, { seed: { 0: ACCOUNT, 9: { status: "accepted", id: 17 } }, effects: true, client: failing(status, message) });
+    d.html("testnet");
+    for (const { fn } of d.intervals) fn();
+    await new Promise((resolve) => setImmediate(resolve));
+    return d.sets.filter((s) => s.i === 9).at(-1)?.value;
+  };
+  assert.deepEqual(await after(404, "The keeper has no such withdraw report."), { error: "The keeper has no such withdraw report." });
+  for (const [status, message] of [[503, "The keeper cannot be reached right now. Retry later."], [429, "Too many withdraw reports from this client right now. Retry in 5 seconds."], [undefined, "Failed to fetch"]])
+    assert.deepEqual(await after(status, message), { status: "accepted", id: 17, lastCheck: message }, String(status));
+});
+
+test("M1 on the page: a max_withdraw read as 0 shows its reason on the row and in the form, which keeps the report", () => {
+  const reason = "A price the vault needs is stale or unavailable (the vault's marks, or the Blend pool's oracle while a short is open), so equity cannot be priced. Retry shortly. (vault error 7)";
+  const position = { shares: 5n * 10n ** 12n, value: 500000000n, maxWithdraw: 0n, maxWithdrawReason: reason, liquid: 0n, paused: false, ledger: 11 };
+  const page = textOf(desk(vaults, TESTNET, { seed: { 0: ACCOUNT, 1: position } }).html("testnet"));
+  assert.ok(page.includes(`Max withdraw 0 USDC max_withdraw(owner) · the vault's USDC on hand plus the collateral it can release, within its debt bound while a short is open · Max withdraw read as 0: ${reason}`), page);
+  assert.ok(page.includes("Vault shares 5 shares") && page.includes("Share value 50 USDC"));
+  assert.ok(page.includes("It fails if the value of your shares is above your max withdraw."));
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const form = mod.AmountForm({ client: { net: TESTNET, preview: async () => 0n, vaultError: String }, kind: "withdraw", max: 0n, maxReason: reason, initial: "30", onSubmit() {}, onReport() {} });
+  assert.ok(find(form, (n) => textIn(n) === `Max withdraw read as 0: ${reason}`));
+  assert.ok(find(form, (n) => n.type === "button" && textIn(n) === "Sign and ask the keeper to free 30 USDC"));
+});
+
+// D9-05 and D9-07 fixtures: L0 = 100, L1 = 200. The short opens at 130 (100 XLM borrowed, 150 XLM sold for 15 USDC)
+// and is partly covered at 170 (40 XLM repaid, 50 XLM bought for 4.4 USDC); 60.5 XLM owed at L1, at a mark of 0.1.
+const PAIR = contractId(31), AQUA = TESTNET.assets.AQUA?.address ?? contractId(32);
+const view = (body) => ({ status: "fresh", as_of: "2026-12-10T10:00:00+00:00", age_seconds: 60, contract: TESTNET.vault, vault: "flagship", ...body });
+const transfer = (asset, sender, receiver, amount) => ({ asset, sender, receiver, amount });
+const FILLS = [
+  { id: "0001", ledger: 130, closed_at: "2026-12-10T08:00:00Z", tx_hash: "a".repeat(64), kind: "execute", nonce: 3, target: "c".repeat(64), equity_before: 10000000000, equity_after: "9999000000", turnover: 15,
+    legs: [{ request: "collateral", asset: USDC, amount: "100000000" }, { request: "borrow", asset: XLM, amount: "1000000000" }],
+    transfers: [transfer(USDC, TESTNET.vault, POOL, "100000000"), transfer(XLM, POOL, TESTNET.vault, "1000000000"), transfer(XLM, TESTNET.vault, PAIR, "1500000000"), transfer(USDC, PAIR, TESTNET.vault, "150000000")] },
+  { id: "0002", ledger: 170, closed_at: "2026-12-10T09:00:00Z", tx_hash: "b".repeat(64), kind: "unwind", nonce: 4, target: null, equity_before: 9999000000, equity_after: 9998000000, turnover: null,
+    legs: [{ request: "repay", asset: XLM, amount: "400000000" }],
+    transfers: [transfer(USDC, TESTNET.vault, PAIR, "44000000"), transfer(XLM, PAIR, TESTNET.vault, "500000000"), transfer(XLM, TESTNET.vault, POOL, "400000000")] },
+];
+const INDEXED = {
+  history: view({ points: [{ ledger: 100, captured_at: "2026-12-10T07:00:00+00:00", share_price_usdc: 1, tvl_usdc: 1000 }, { ledger: 150, captured_at: "2026-12-10T08:30:00+00:00", share_price_usdc: null, tvl_usdc: null },
+    { ledger: 200, captured_at: "2026-12-10T10:00:00+00:00", share_price_usdc: 1.01, tvl_usdc: 1510 }] }),
+  flows: view({ kinds: ["deposit", "withdraw", "basket"], events: [{ ledger: 100, kind: "deposit", data: { assets: "9990000000", shares: "1" } }, { ledger: 120, kind: "deposit", data: { assets: 5000000000, shares: 1 } },
+    { ledger: 180, kind: "withdraw", data: { assets: "100000000", shares: "1" } }] }),
+  fills: view({ fills: FILLS }),
+  allocations: view({ targets: [], holdings: [{ ledger: 100, captured_at: "x", assets: [{ asset: XLM, amount: 50, debt: 0, value_usdc: 5 }] },
+    { ledger: 200, captured_at: "y", assets: [{ asset: XLM, amount: -60.5, debt: 60.5, value_usdc: -6.05 }] }] }),
+  orders: view({ orders: [{ id: "0001", ledger: 120, closed_at: "2026-12-10T07:30:00Z", tx_hash: "d".repeat(64), version: 2, hash: "c".repeat(64), epoch: 9, expiry: 1797000000,
+    assets: [USDC, XLM], weights: [9900, 100], yield_bps: 0, equity: "10000000000", supply: "9999000000000000", fills: ["a".repeat(64)] }] }),
+};
+const CTX = { vault: TESTNET.vault, usdc: USDC, xlm: XLM, usdcDecimals: 7, xlmDecimals: 7, pool: POOL };
+const near = (figure, value, label) => { assert.equal(figure.ok, true, `${label}: ${figure.reason}`); assert.ok(Math.abs(figure.value - value) < 1e-9, `${label} ${figure.value} ≠ ${value}`); assert.deepEqual([figure.from, figure.to], [100, 200], label); };
+
+test("D9-07: the PnL of specification 13, each figure with the ledgers of its range", () => {
+  const { lib } = chain();
+  const pnl = lib.vaultPnl(INDEXED, CTX);
+  near(pnl.perShare, 0.01, "per share");
+  near(pnl.return, 0.01, "return");
+  // 1510 − 1000 − (500 deposited after L0) + 10 withdrawn; the deposit at L0 itself is inside equity(L0).
+  near(pnl.vault, 20, "vault");
+  // S13: 150 XLM sold, 100 of them borrowed: 15 × 100/150; 50 XLM bought, 40 repaid: 4.4 × 40/50. Blend transfers are legs, not swaps.
+  near(pnl.proceeds, 10, "proceeds");
+  near(pnl.buyBack, 3.52, "buy-back");
+  // (60.5 − 0 − 100 + 40) XLM of interest and 60.5 XLM open, at the mark of L1 (−6.05 / −60.5 = 0.1).
+  near(pnl.interest, 0.05, "interest");
+  near(pnl.openShort, 6.05, "open short");
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const html = textOf(renderToStaticMarkup(React.createElement(mod.PnlPanel, { indexed: INDEXED, client: chain().client, pool: POOL })));
+  assert.ok(html.includes("Vault PnL 20 USDC · ledgers 100 → 200") && html.includes("Share-price return 1.00% · ledgers 100 → 200"), html);
+  assert.ok(html.includes("cut to the 7 decimals of USDC (specification 13 reads it at 12 decimals)"));
+});
+
+test("D9-07: a figure that cannot be computed says why, never zero", () => {
+  const { lib } = chain();
+  const reasons = (indexed, ctx = CTX) => Object.fromEntries(Object.entries(lib.vaultPnl(indexed, ctx)).map(([key, figure]) => [key, figure.ok ? figure.value : figure.reason]));
+  const one = reasons({ ...INDEXED, history: view({ points: [INDEXED.history.points[0]] }) });
+  for (const value of Object.values(one)) assert.equal(value, "Not available: fewer than two indexed snapshots with a share price and an equity");
+  assert.equal(reasons({ ...INDEXED, history: undefined }).vault, "Not available: the history view is not read yet");
+  assert.equal(reasons({ ...INDEXED, flows: { status: "error", error: "indexed for contract CX, not this vault" } }).vault, "Not available: the deposit and withdraw events view failed (indexed for contract CX, not this vault)");
+  // A full page of events that starts after L0 may miss flows.
+  const full = Array.from({ length: 1000 }, (_, i) => ({ ledger: 101 + i / 10, kind: "deposit", data: { assets: "1" } }));
+  assert.equal(reasons({ ...INDEXED, flows: view({ events: full }) }).vault, "Not available: the 1000 newest deposit and withdraw events do not reach back to ledger 100");
+  assert.equal(reasons({ ...INDEXED, flows: view({ events: [...INDEXED.flows.events, { ledger: 190, kind: "basket", data: {} }] }) }).vault,
+    "Not available: an in-kind redemption at ledger 190 is in the range, and its basket's value at that ledger is not indexed");
+  // A call that also swaps AQUA cannot split its USDC: every short line says so.
+  const mixed = [{ ...FILLS[0], transfers: [...FILLS[0].transfers, transfer(AQUA, TESTNET.vault, PAIR, "10")] }, FILLS[1]];
+  const split = reasons({ ...INDEXED, fills: view({ fills: mixed }) });
+  for (const key of ["proceeds", "buyBack", "interest", "openShort"]) assert.equal(split[key], `Not available: the execute ${"a".repeat(64)} swaps other assets in the same call, so its USDC cannot be split between the short and the long book`, key);
+  assert.equal(split.vault, 20);
+  assert.equal(reasons(INDEXED, { ...CTX, pool: null }).proceeds, "Not available: the vault's Blend pool is not read yet");
+  const noMark = reasons({ ...INDEXED, allocations: view({ holdings: [INDEXED.allocations.holdings[0], { ledger: 200, captured_at: "y", assets: [{ asset: XLM, amount: 0, debt: 60.5, value_usdc: 0 }] }] }) });
+  assert.equal(noMark.openShort, "Not available: the XLM mark at ledger 200 is not in its snapshot");
+  assert.equal(reasons({ ...INDEXED, allocations: view({ holdings: [INDEXED.allocations.holdings[0]] }) }).interest, "Not available: no holdings snapshot at ledger 200");
+});
+
+test("D9-05: each order with its fills and each fill with its legs, a short said in words, every row with its transaction", () => {
+  const { lib, client } = chain();
+  assert.equal(client.weightsLabel([USDC, XLM], [9900, 100]), "USDC 99% · XLM 1% (a short of 1.5% of equity)");
+  assert.equal(client.weightsLabel([USDC, XLM], [9750, 250]), "USDC 97.5% · XLM 2.5%");
+  assert.equal(client.weightsLabel([USDC, XLM], [10500, -500]), "USDC 105% · XLM -5% (a short of 7.5% of equity)");
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const html = renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: INDEXED, client, pool: POOL }));
+  const text = textOf(html);
+  assert.ok(text.includes("Published targets (orders) · newest 1 of 1, each with the transactions that filled it"), text);
+  assert.ok(text.includes("epoch 9 · USDC 99% · XLM 1% (a short of 1.5% of equity)"));
+  assert.ok(text.includes("Execute and unwind receipts (fills) · newest 2 of 2"));
+  assert.ok(text.includes("execute nonce 3 · equity 1000 → 999.9 USDC · Blend collateral 10 USDC · Blend borrow 100 XLM"), text);
+  assert.ok(text.includes("unwind nonce 4 · equity 999.9 → 999.8 USDC · Blend repay 40 XLM"));
+  for (const hash of ["a", "b", "d"]) assert.ok(html.includes(`${TESTNET.explorerUrl}/tx/${hash.repeat(64)}`), hash);
+  // A view indexed for another contract is not shown, and says why.
+  const other = renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: { ...INDEXED, orders: { status: "error", error: "indexed for contract CX, not this vault" } }, client }));
+  assert.ok(!other.includes("Published targets (orders)") && textOf(other).includes("Unavailable · indexed for contract CX, not this vault"));
+  assert.equal(lib.XLM_SHORT_BELOW_BPS, 250);
 });

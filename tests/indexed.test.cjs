@@ -16,7 +16,7 @@ function load(file, imports = {}, globals = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   const module = { exports: {} };
-  new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? require(name), module, module.exports, ...Object.values(globals));
+  new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? (name === "@/lib/guard" ? load("lib/guard.ts") : require(name)), module, module.exports, ...Object.values(globals));
   return module.exports;
 }
 const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")) });
@@ -72,7 +72,7 @@ test("proxy allowlists the indexed vault routes, forwards their query string and
     fetch: async (url, options) => { calls.push({ url: String(url), options }); return Response.json({ ...header("missing"), key: undefined }); },
   });
   const get = (endpoint) => proxy.GET(new NextRequest(`http://localhost/api/quant/${endpoint}`), { params: Promise.resolve({ path: endpoint.split("?")[0].split("/") }) });
-  for (const view of ["summary", "history", "allocations", "performance", "events", `positions/${OWNER}`, `positions/${TESTNET.vault}`]) {
+  for (const view of ["summary", "history", "allocations", "performance", "events", "orders", "fills", `positions/${OWNER}`, `positions/${TESTNET.vault}`]) {
     for (const name of ["flagship"]) {
       const response = await get(`vaults/${name}/${view}`);
       assert.equal(response.status, 200);
@@ -106,14 +106,15 @@ test("readIndexed requests the flagship views and turns a failed request into an
     return fixtures[Object.keys(fixtures).find(key => p.includes(key === "position" ? "positions/" : `/${key}`))];
   });
   const indexed = await lib.readIndexed(OWNER);
-  assert.deepEqual(paths.sort(), ["vaults/flagship/allocations?limit=288", "vaults/flagship/events?limit=100", "vaults/flagship/history?limit=288",
+  assert.deepEqual(paths.sort(), ["vaults/flagship/allocations?limit=288", "vaults/flagship/events?kind=deposit&kind=withdraw&kind=basket&limit=1000", "vaults/flagship/events?limit=100",
+    "vaults/flagship/fills?limit=200", "vaults/flagship/history?limit=288", "vaults/flagship/orders?limit=200",
     "vaults/flagship/performance", `vaults/flagship/positions/${OWNER}`, "vaults/flagship/summary"]);
   assert.deepEqual(indexed.summary, { status: "error", error: "Quant service is temporarily unavailable" });
   assert.equal(indexed.position.shares_atomic, "2000000000000");
   assert.equal(lib.freshness(indexed.summary), "Unavailable · Quant service is temporarily unavailable");
   paths.length = 0;
   assert.equal("position" in await lib.readIndexed(null), false);
-  assert.equal(paths.length, 5);
+  assert.equal(paths.length, 8);
 });
 
 test("freshness, sampling, event details and Blend accrual read the D5-05 shapes", () => {
@@ -354,9 +355,9 @@ test("proxy forwards withdraw reports (POST) and their reads (GET by id), and gi
     process: { env: { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "private-test-key" } },
     fetch: async (url, options) => { calls.push({ url: String(url), options }); const [status, body, headers] = replies.shift() ?? [202, { status: "accepted", id: 17 }]; return Response.json(body, { status, headers }); },
   });
-  const call = (method, endpoint, body) => proxy[method](new NextRequest(`http://localhost/api/quant/${endpoint}`, { method, ...(body && { body: JSON.stringify(body) }) }),
+  const call = (method, endpoint, body, headers = { origin: "http://localhost", host: "localhost" }) => proxy[method](new NextRequest(`http://localhost/api/quant/${endpoint}`, { method, headers, ...(body && { body: JSON.stringify(body) }) }),
     { params: Promise.resolve({ path: endpoint.split("/") }) });
-  const report = { owner: OWNER, amount: "300000000" };
+  const report = { owner: OWNER, amount: "300000000", expires: 1796906400, nonce: "0".repeat(32), signature: "c2ln" };
   const accepted = await call("POST", "vaults/flagship/withdraw-reports", report);
   // The service's 202 reaches the page as the proxy's 200; the body's status says accepted or available.
   assert.deepEqual([accepted.status, await accepted.json()], [200, { status: "accepted", id: 17 }]);
@@ -380,11 +381,56 @@ test("proxy forwards withdraw reports (POST) and their reads (GET by id), and gi
     [503, { detail: "private upstream text" }, undefined, [503, "Quant service is temporarily unavailable"]],
     [429, { detail: "limited" }, { "Retry-After": "12" }, [429, "Too many withdraw reports right now. Retry in 12 seconds."]],
     [429, { detail: "limited" }, { "Retry-After": "soon" }, [429, "Too many withdraw reports right now. Retry in 60 seconds."]],
-    [404, { detail: "Not Found" }, undefined, [404, "The keeper has no such withdraw report."]],
+    [404, { detail: "The vault is not in the manifest" }, undefined, [404, "The keeper does not serve this vault."]],
+    // The signed report's refusals (design.md 2.0).
+    [422, { detail: "signature-missing" }, undefined, [422, "The report was not signed, so the keeper did not record it."]],
+    [422, { detail: "signature-expired" }, undefined, [422, "The signature expired before the keeper received it. Sign the report again."]],
+    [422, { detail: "signature-invalid" }, undefined, [422, "The keeper could not verify the signature for this account: the account's own key must be able to authorize it alone."]],
+    [422, { detail: "signature-unsupported" }, undefined, [422, "A contract account cannot sign a withdraw report yet. Withdraw up to the maximum shown."]],
+    [409, { detail: "signature-used" }, undefined, [409, "This signature was already used. Sign the report again."]],
   ]) {
     replies.push([status, body, headers]);
     const response = await call("POST", "vaults/flagship/withdraw-reports", report);
     assert.deepEqual([response.status, (await response.json()).error], expected, JSON.stringify(body));
     if (headers) assert.equal(response.headers.get("Retry-After"), /^\d+$/.test(headers["Retry-After"]) ? headers["Retry-After"] : null);
+  }  // L5: a 404 on a read is a missing report; L4: a read's refusal detail is given in the Builder's words, or dropped.
+  replies.push([404, { detail: "Not Found" }]);
+  assert.equal((await (await call("GET", "vaults/flagship/withdraw-reports/17")).json()).error, "The keeper has no such withdraw report.");
+  for (const [detail, words] of [["above-claim", "The amount is above the value of this account's shares."], ["private upstream text", null]]) {
+    replies.push([200, { id: 17, status: "refused", detail }]);
+    assert.equal((await (await call("GET", "vaults/flagship/withdraw-reports/17")).json()).detail, words, detail);
   }
+});
+
+test("M2: the report route takes only the Builder's own pages, limits each client to 30 a minute, and passes the client to the service", async () => {
+  const calls = [];
+  const proxy = load("app/api/quant/[...path]/route.ts", {}, {
+    process: { env: { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "private-test-key" } },
+    fetch: async (url, options) => { calls.push({ url: String(url), options }); return Response.json({ status: "accepted", id: 17 }, { status: 202 }); },
+  });
+  const call = (method, endpoint, headers) => proxy[method](new NextRequest(`http://localhost/api/quant/${endpoint}`, { method, headers,
+    ...(method === "POST" && { body: JSON.stringify({ owner: OWNER, amount: "1" }) }) }), { params: Promise.resolve({ path: endpoint.split("/") }) });
+  const refused = "Only the Builder's own pages may send a withdraw report";
+  for (const [method, endpoint] of [["POST", "vaults/flagship/withdraw-reports"], ["GET", "vaults/flagship/withdraw-reports/17"]])
+    for (const headers of [{ host: "builder.example" }, { origin: "https://other.example", host: "builder.example" }]) {
+      const response = await call(method, endpoint, headers);
+      assert.deepEqual([response.status, (await response.json()).error], [403, refused], `${method} ${JSON.stringify(headers)}`);
+    }
+  assert.equal(calls.length, 0);
+  // The client is X-Real-IP, sent to the service as X-Etesia-Client; a spoofed X-Forwarded-For changes nothing.
+  const client = (ip, spoofed) => ({ origin: "https://builder.example", host: "proxy.internal", "x-forwarded-host": "builder.example:443", "x-real-ip": ip, "x-forwarded-for": spoofed });
+  for (let i = 0; i < 30; i++) assert.equal((await call("POST", "vaults/flagship/withdraw-reports", client("203.0.113.7", `192.0.2.${i}`))).status, 200);
+  assert.equal(calls.at(-1).options.headers["X-Etesia-Client"], "203.0.113.7");
+  const limited = await call("GET", "vaults/flagship/withdraw-reports/17", client("203.0.113.7", "192.0.2.99"));
+  assert.equal(limited.status, 429);
+  assert.match((await limited.json()).error, /^Too many withdraw reports from this client right now\. Retry in \d+ seconds\.$/);
+  assert.ok(Number(limited.headers.get("Retry-After")) > 0);
+  assert.equal(calls.length, 30);
+  assert.equal((await call("POST", "vaults/flagship/withdraw-reports", client("198.51.100.4"))).status, 200);
+  // Without X-Real-IP the client is the one shared bucket, named as such to the service.
+  assert.equal((await call("POST", "vaults/flagship/withdraw-reports", { origin: "http://localhost", host: "localhost" })).status, 200);
+  assert.equal(calls.at(-1).options.headers["X-Etesia-Client"], "shared");
+  // The other indexed views are not limited here and send no client.
+  assert.equal((await call("GET", "vaults/flagship/orders")).status, 200);
+  assert.equal(calls.at(-1).options.headers["X-Etesia-Client"], undefined);
 });
