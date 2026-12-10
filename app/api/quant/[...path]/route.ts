@@ -33,6 +33,11 @@ const REPORT_REFUSALS: Record<string, string> = {
   "signature-used": "This signature was already used. Sign the report again.",
 };
 
+// A revert of max_withdraw that the service read as 0 (piece 12's bound(): its
+// classification of the view's error) reaches the page only as a code: a role and an
+// error name, or a contract error number; anything else is dropped (brief 15c, 15b-L3).
+const REVERT_CODE = /^(?:(?:vault|oracle):[A-Za-z]{1,40}|contract:#\d{1,10})$/;
+
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const endpoint = path.join("/");
@@ -45,18 +50,18 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   }
   if (reporting) {
     const refused = refuse(request.headers, reportLimit, { origin: "Only the Builder's own pages may send a withdraw report",
-      limited: "Too many withdraw reports from this client right now. Retry in {seconds} seconds." });
+      limited: "Too many withdraw reports from this client right now. Retry in {seconds} seconds." }, request.method === "GET");
     if (refused) return refused;
   }
-  // A98 testnet liquidity top-up: its own bearer key, and the client's first
-  // forwarded hop for the quant service's per-client limits.
+  // A98 testnet liquidity top-up: its own bearer key, and the client as lib/guard.ts
+  // names it (X-Real-IP, else "shared") for the quant service's per-client limits.
   const liquidity = endpoint === "testnet/liquidity";
   const configured = process.env.ETESIA_API_URL?.trim();
   const key = liquidity ? process.env.ETESIA_LIQUIDITY_API_KEY : process.env.ETESIA_API_KEY;
   if (!configured || !key) {
     return NextResponse.json({ error: liquidity ? "Testnet liquidity is not configured" : "Quant API is not configured" }, { status: 503 });
   }
-  const client = liquidity ? request.headers.get("x-forwarded-for")?.split(",")[0].trim() : reporting ? clientOf(request.headers) : undefined;
+  const client = liquidity || reporting ? clientOf(request.headers) : undefined;
   let body: string | undefined;
   if (request.method === "POST") {
     try {
@@ -104,6 +109,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const answer = await response.json();
     if (reporting && answer && typeof answer === "object" && "detail" in answer)
       answer.detail = typeof answer.detail === "string" && Object.hasOwn(REPORT_REFUSALS, answer.detail) ? REPORT_REFUSALS[answer.detail] : null;
+    if (reporting && answer && typeof answer === "object" && "max_withdraw_reason" in answer)
+      answer.max_withdraw_reason = typeof answer.max_withdraw_reason === "string" && REVERT_CODE.test(answer.max_withdraw_reason) ? answer.max_withdraw_reason : null;
     return NextResponse.json(answer, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const timeout = error instanceof Error && error.name === "TimeoutError";

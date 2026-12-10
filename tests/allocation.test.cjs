@@ -332,6 +332,11 @@ test("vault withdraw and redeem legs record their signed envelopes like the othe
   const paused = client({ position: { ...POSITION, shares: S, maxWithdraw: 500000000n, paused: true } });
   await assert.rejects(run(paused, {}, undefined, undefined, vaultSource(100)), /The vault is paused/);
   assert.deepEqual(signedCalls(paused), []);
+  // A figure the position read left null (brief 15c, 15b-L2) stops the run with its reason before any signature.
+  const unread = client({ position: { ...POSITION, shares: S, maxWithdraw: null, maxWithdrawReason: "Not available: Failed to fetch", reasons: {} } });
+  await assert.rejects(run(unread, {}, undefined, undefined, vaultSource(100)), { message: "Not available: Failed to fetch" });
+  await assert.rejects(panel.prepareRun(unread, vaultSource(100), TESTNET, null), { message: "Not available: Failed to fetch" });
+  assert.deepEqual(signedCalls(unread), []);
 });
 
 test("a run stops when its panel is gone, and refuses while the store holds a transaction signed outside it", async () => {

@@ -88,7 +88,7 @@ test("proxy restricts endpoints, keeps credentials server-side, and sanitizes up
 });
 
 
-test("the testnet liquidity path sends its own key and the client's first forwarded hop, and reports a busy or rate-limited top-up", async () => {
+test("the testnet liquidity path sends its own key and the client as lib/guard.ts names it, and reports a busy or rate-limited top-up", async () => {
   const route = "app/api/quant/[...path]/route.ts";
   const env = { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "private-test-key", ETESIA_LIQUIDITY_API_KEY: "liquidity-test-key" };
   const calls = [];
@@ -100,16 +100,17 @@ test("the testnet liquidity path sends its own key and the client's first forwar
   const context = endpoint => ({ params: Promise.resolve({ path: endpoint.split("/") }) });
   const body = { owner: "G".padEnd(56, "A"), build: "2026-11-12T00:00:00Z", swaps: [{ asset_in: "CIN", asset_out: "COUT", amount_in: "10" }] };
   const post = (headers = {}) => new Request("http://localhost/api/quant/testnet/liquidity", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
-  let response = await proxy.POST(post({ "X-Forwarded-For": "203.0.113.7, 10.0.0.1" }), context("testnet/liquidity"));
+  // The client is X-Real-IP, as on the report route; a forwarded hop the browser can write changes nothing.
+  let response = await proxy.POST(post({ "X-Real-IP": "203.0.113.7", "X-Forwarded-For": "192.0.2.1, 10.0.0.1" }), context("testnet/liquidity"));
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "ready" });
   assert.equal(calls[0].url, "https://quant.example.test/v1/testnet/liquidity");
   assert.deepEqual(JSON.parse(calls[0].options.body), body);
   assert.equal(calls[0].options.headers.Authorization, "Bearer liquidity-test-key");
   assert.equal(calls[0].options.headers["X-Etesia-Client"], "203.0.113.7");
-  // Without a forwarded hop no client header is sent; other paths keep the quant key and never send one.
-  await proxy.POST(post(), context("testnet/liquidity"));
-  assert.ok(!("X-Etesia-Client" in calls[1].options.headers));
+  // Without X-Real-IP the client is the one shared bucket; other paths keep the quant key and never send one.
+  await proxy.POST(post({ "X-Forwarded-For": "192.0.2.1" }), context("testnet/liquidity"));
+  assert.equal(calls[1].options.headers["X-Etesia-Client"], "shared");
   await proxy.POST(new Request("http://localhost", { method: "POST", headers: { "X-Forwarded-For": "203.0.113.7" }, body: JSON.stringify({ asset_in: "A", asset_out: "B", amount: "1" }) }), context("quotes"));
   assert.equal(calls[2].options.headers.Authorization, "Bearer private-test-key");
   assert.ok(!("X-Etesia-Client" in calls[2].options.headers));

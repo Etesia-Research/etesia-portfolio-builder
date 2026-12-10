@@ -13,7 +13,7 @@ import AllocationSimulation from "@/components/AllocationSimulation";
 import useBalanceStore from "@/stores/useBalanceStore";
 import { fetchHoldings } from "@/lib/balances";
 import { TESTNET_CAPITAL_CAP, testnetSelectable, tokenUnits, xlmSourceKeep } from "@/lib/execution";
-import { SHARE_DECIMALS, fromUnits, toUnits, vaultClient } from "@/lib/vault";
+import { SHARE_DECIMALS, fromUnits, toUnits, vaultClient, wholePosition } from "@/lib/vault";
 import { MAINNET, TESTNET } from "@/lib/network";
 import { VAULTS, builderHref, builderNetwork, vaultHref } from "@/lib/vaults";
 import NetworkSwitch from "@/components/NetworkSwitch";
@@ -681,7 +681,7 @@ export default function PortfolioBuilder() {
     }
     if (!net) return;
     const client = vaultClient(net);
-    const [account, position] = await Promise.allSettled([client.readUsdcLine(owner), client.readPosition(owner)]);
+    const [account, position] = await Promise.allSettled([client.readUsdcLine(owner), client.readPosition(owner).then(wholePosition)]);
     if (cancelled()) return;
     const failure = (read) => read.status === 'rejected' ? client.vaultError(read.reason) : null;
     setOnchain({ owner, account: account.value, position: position.value, accountError: failure(account), positionError: failure(position) });

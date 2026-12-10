@@ -411,12 +411,21 @@ test("M2: the report route takes only the Builder's own pages, limits each clien
   const call = (method, endpoint, headers) => proxy[method](new NextRequest(`http://localhost/api/quant/${endpoint}`, { method, headers,
     ...(method === "POST" && { body: JSON.stringify({ owner: OWNER, amount: "1" }) }) }), { params: Promise.resolve({ path: endpoint.split("/") }) });
   const refused = "Only the Builder's own pages may send a withdraw report";
-  for (const [method, endpoint] of [["POST", "vaults/flagship/withdraw-reports"], ["GET", "vaults/flagship/withdraw-reports/17"]])
-    for (const headers of [{ host: "builder.example" }, { origin: "https://other.example", host: "builder.example" }]) {
-      const response = await call(method, endpoint, headers);
-      assert.deepEqual([response.status, (await response.json()).error], [403, refused], `${method} ${JSON.stringify(headers)}`);
-    }
+  // A POST needs the Builder's own Origin. A status GET is refused only when it says it comes from another
+  // site: another Origin, or Sec-Fetch-Site cross-site (brief 15c, 15b-M1).
+  const [POST, GET] = ["vaults/flagship/withdraw-reports", "vaults/flagship/withdraw-reports/17"];
+  for (const [method, endpoint, headers] of [["POST", POST, { host: "builder.example" }], ["POST", POST, { origin: "https://other.example", host: "builder.example" }],
+    ["GET", GET, { origin: "https://other.example", host: "builder.example" }], ["GET", GET, { host: "builder.example", "sec-fetch-site": "cross-site" }],
+    ["GET", GET, { origin: "https://builder.example", host: "builder.example", "sec-fetch-site": "cross-site" }]]) {
+    const response = await call(method, endpoint, headers);
+    assert.deepEqual([response.status, (await response.json()).error], [403, refused], `${method} ${JSON.stringify(headers)}`);
+  }
   assert.equal(calls.length, 0);
+  // A browser sends no Origin on a same-origin GET: the status check passes to the per-client limit.
+  for (const headers of [{ host: "builder.example" }, { host: "builder.example", "sec-fetch-site": "same-origin" }, { origin: "https://builder.example", host: "builder.example" }])
+    assert.equal((await call("GET", GET, headers)).status, 200, JSON.stringify(headers));
+  assert.equal(calls.length, 3);
+  calls.length = 0;
   // The client is X-Real-IP, sent to the service as X-Etesia-Client; a spoofed X-Forwarded-For changes nothing.
   const client = (ip, spoofed) => ({ origin: "https://builder.example", host: "proxy.internal", "x-forwarded-host": "builder.example:443", "x-real-ip": ip, "x-forwarded-for": spoofed });
   for (let i = 0; i < 30; i++) assert.equal((await call("POST", "vaults/flagship/withdraw-reports", client("203.0.113.7", `192.0.2.${i}`))).status, 200);
@@ -433,4 +442,38 @@ test("M2: the report route takes only the Builder's own pages, limits each clien
   // The other indexed views are not limited here and send no client.
   assert.equal((await call("GET", "vaults/flagship/orders")).status, 200);
   assert.equal(calls.at(-1).options.headers["X-Etesia-Client"], undefined);
+});
+
+test("15b-L1: the limiter's memory is bounded whatever the client keys, a request costs the same however many clients were seen, and old windows are swept", () => {
+  const { limiter, OVERFLOW } = load("lib/guard.ts");
+  // Past `max` clients in one window, new keys share one bucket, which the limit applies to.
+  const check = limiter(1, 60000, 2);
+  assert.deepEqual([check("a", 0), check("b", 0), check("c", 0), check("d", 0), check("a", 0)], [null, null, null, 60, 60]);
+  assert.equal(check.size(), 3);
+  // A request after the window finds the old entries swept: its key has its own bucket again.
+  assert.equal(check("e", 60000), null);
+  assert.equal(check.size(), 1);
+  assert.equal(OVERFLOW, "overflow");
+  // Many distinct keys in one window: memory stays at max + 1, and the time does not grow with the clients seen.
+  const busy = limiter(30, 60000);
+  const started = process.hrtime.bigint();
+  for (let i = 0; i < 30000; i++) busy(`client-${i}`, 1);
+  assert.equal(busy.size(), 10001);
+  assert.ok(process.hrtime.bigint() - started < 2000000000n, "30000 requests in under 2 s");
+});
+
+test("15b-L3: the keeper's reason for a max_withdraw read as 0 reaches the page only as its code", async () => {
+  const replies = [];
+  const proxy = load("app/api/quant/[...path]/route.ts", {}, {
+    process: { env: { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "private-test-key" } },
+    fetch: async () => Response.json(replies.shift()),
+  });
+  const read = async (reason) => {
+    replies.push({ id: 17, status: "open", max_withdraw: "0", max_withdraw_reason: reason, ledger: null });
+    const response = await proxy.GET(new NextRequest("http://localhost/api/quant/vaults/flagship/withdraw-reports/17", { headers: { host: "localhost" } }),
+      { params: Promise.resolve({ path: ["vaults", "flagship", "withdraw-reports", "17"] }) });
+    return (await response.json()).max_withdraw_reason;
+  };
+  for (const code of ["vault:Pricing", "oracle:Stale", "contract:#7", null]) assert.equal(await read(code), code);
+  for (const other of ["HostError: Error(WasmVm, InvalidAction) at private-node.internal", "vault:Pricing extra", 7]) assert.equal(await read(other), null, String(other));
 });

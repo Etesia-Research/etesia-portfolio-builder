@@ -150,13 +150,24 @@ const address = (value: string) => Address.fromString(value).toScVal();
 export type VaultPosition = {
   ledger: number;
   shares: bigint;
-  value: bigint;
-  maxWithdraw: bigint;
-  // Why max_withdraw read as 0: the reason of its revert, or null when it was read.
+  value: bigint | null;
+  maxWithdraw: bigint | null;
+  // Why max_withdraw read as 0 (the reason of its revert), or why it is null
+  // ("Not available: …", a failed request); null when it was read.
   maxWithdrawReason: string | null;
-  liquid: bigint;
-  paused: boolean;
+  liquid: bigint | null;
+  paused: boolean | null;
+  // Why value, liquid or paused is null ("Not available: …").
+  reasons: { value?: string; liquid?: string; paused?: string };
 };
+
+// The position with every figure read, for a run that needs them all: a figure
+// not read throws its reason, as a failed read did before brief 15c.
+export function wholePosition(position: VaultPosition) {
+  for (const key of ["value", "maxWithdraw", "liquid", "paused"] as const)
+    if (position[key] == null) throw new Error(key === "maxWithdraw" ? position.maxWithdrawReason! : position.reasons[key]);
+  return position as VaultPosition & { value: bigint; maxWithdraw: bigint; liquid: bigint; paused: boolean };
+}
 
 // D5-05 indexed views of the flagship vault, through the Builder proxy. Each
 // carries status (fresh, stale or missing) and as_of; a failed request becomes
@@ -282,7 +293,11 @@ export function supplyAccrual(holdings: Holding[] = [], events?: Indexed, nextLe
 // - The share price is the indexer's: convert_to_assets of one whole share, cut to the 7
 //   decimals of USDC, where specification 13 reads 10^17 units at 12 decimals.
 // - Vault PnL = equity(L1) − equity(L0) − deposits + withdrawals, the `assets` of the
-//   deposit and withdraw events after L0 up to L1.
+//   vault contract's own deposit and withdraw events after L0 up to L1 (the DeFindex
+//   adapter's events, `{amount, from}`, are the same flows seen from the adapter).
+// - A figure read from events is given only when the indexer has ingested every ledger
+//   after L0 up to L1: its cursor (summary.indexer.next_ledger) is past L1 and no gap it
+//   reports overlaps them (brief 15c, 15b-M2).
 // - The short leg (S13): within one fill, XLM sold counts as proceeds up to the XLM it
 //   borrowed, and XLM bought as buy-back up to the XLM it repaid; transfers with the Blend
 //   pool are its legs, not swaps. Interest is the growth of the XLM debt that no borrow or
@@ -290,12 +305,12 @@ export function supplyAccrual(holdings: Holding[] = [], events?: Indexed, nextLe
 export type Figure = { ok: true; value: number; from: number; to: number } | { ok: false; reason: string };
 export const PNL_FIGURES = ["perShare", "return", "vault", "proceeds", "buyBack", "interest", "openShort"] as const;
 export type Pnl = Record<(typeof PNL_FIGURES)[number], Figure>;
-export function vaultPnl(indexed: Record<string, Indexed>, ctx: { vault: string; usdc: string; xlm: string; usdcDecimals: number; xlmDecimals: number; pool: string | null }): Pnl {
+export function vaultPnl(indexed: Record<string, Indexed>, ctx: { vault: string; usdc: string; xlm: string; usdcDecimals: number; xlmDecimals: number; pool: string | null | undefined }): Pnl {
   const na = (reason: string): Figure => ({ ok: false, reason: `Not available: ${reason}` });
   const every = (reason: string) => Object.fromEntries(PNL_FIGURES.map((key) => [key, na(reason)])) as Pnl;
   const unusable = (name: string, view?: Indexed) => !view ? `the ${name} view is not read yet` : view.status === "error" ? `the ${name} view failed (${view.error})`
     : view.status === "missing" ? `the indexer has no ${name} yet` : null;
-  const { history, allocations, flows, fills } = indexed;
+  const { summary, history, allocations, flows, fills } = indexed;
   const noHistory = unusable("history", history);
   if (noHistory) return every(noHistory);
   const points = (history.points as any[]).filter((p) => p.share_price_usdc != null && p.tvl_usdc != null && p.ledger != null);
@@ -308,20 +323,28 @@ export function vaultPnl(indexed: Record<string, Indexed>, ctx: { vault: string;
   const reaches = (list: { ledger: number }[], limit: number) => list.length < limit || list[0].ledger <= L0;
   const units = (value: unknown) => BigInt(String(value));
   const usdcOf = (value: bigint) => Number(value) / 10 ** ctx.usdcDecimals;
+  // How far the indexed events reach: every ledger after L0 up to L1, or why not.
+  const next = summary?.indexer?.next_ledger;
+  const gap = (summary?.indexer?.gaps as { start_ledger: number; end_ledger: number }[] | undefined)?.find((g) => g.start_ledger <= L1 && g.end_ledger > L0);
+  const unreached = unusable("summary", summary) ?? (next == null ? "the indexer has not recorded how far its events reach"
+    : next <= L1 ? `the indexed events reach ledger ${next - 1}, before ledger ${L1}`
+    : gap ? `the indexer reports a gap in its events from ledger ${gap.start_ledger} to ${gap.end_ledger}` : null);
   const result: Pnl = { perShare: at(p1.share_price_usdc - p0.share_price_usdc), return: at(p1.share_price_usdc / p0.share_price_usdc - 1),
     vault: na(""), proceeds: na(""), buyBack: na(""), interest: na(""), openShort: na("") };
 
-  const noFlows = unusable("deposit and withdraw events", flows);
-  const flowList: any[] = noFlows ? [] : flows!.events;
+  const noFlows = unusable("deposit and withdraw events", flows) ?? unreached;
+  const flowList: any[] = noFlows ? [] : flows!.events.filter((e: any) => e.contract === ctx.vault);
   const basket = flowList.find((e) => e.kind === "basket" && inRange(e));
   result.vault = noFlows ? na(noFlows)
-    : !reaches(flowList, FLOWS_LIMIT) ? na(`the ${FLOWS_LIMIT} newest deposit and withdraw events do not reach back to ledger ${L0}`)
+    : !reaches(flows!.events, FLOWS_LIMIT) ? na(`the ${FLOWS_LIMIT} newest deposit and withdraw events do not reach back to ledger ${L0}`)
     : basket ? na(`an in-kind redemption at ledger ${basket.ledger} is in the range, and its basket's value at that ledger is not indexed`)
     : at(p1.tvl_usdc - p0.tvl_usdc - usdcOf(flowList.filter(inRange).reduce((net, e) =>
       e.kind === "deposit" ? net + units(e.data.assets) : e.kind === "withdraw" ? net - units(e.data.assets) : net, ZERO)));
 
   const shortLines = (figure: Figure) => { result.proceeds = result.buyBack = result.interest = result.openShort = figure; return result; };
-  const noFills = unusable("fills", fills);
+  // A vault with no Blend pool (config().pool none) can neither borrow nor short.
+  if (ctx.pool === null) return shortLines(at(0));
+  const noFills = unusable("fills", fills) ?? unreached;
   if (noFills) return shortLines(na(noFills));
   if (!reaches(fills!.fills, ORDERS_LIMIT)) return shortLines(na(`the ${ORDERS_LIMIT} newest fills do not reach back to ledger ${L0}`));
   if (!ctx.pool) return shortLines(na("the vault's Blend pool is not read yet"));
@@ -434,26 +457,34 @@ export function vaultClient(net: VaultNetworkConfig) {
   async function read(fn: string, args: xdr.ScVal[] = [], contract = vault): Promise<{ value: any; ledger: number }> {
     const source = new Account(Keypair.random().publicKey(), "0");
     const sim = await server.simulateTransaction(buildCall(source, fn, args, contract));
-    if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    // A simulation error is the call's revert; a failed request throws before it.
+    if (rpc.Api.isSimulationError(sim)) throw Object.assign(new Error(sim.error), { reverted: true });
     return { value: scValToNative(sim.result!.retval), ledger: sim.latestLedger };
   }
 
   // Shares and their USDC value, read from the contract (not an indexer).
-  // The indexed views (readIndexed below) are shown next to this read. A revert
-  // of max_withdraw reads as 0 with its reason (the user's decision, brief 15b
-  // M1), so the balance, its value, the withdraw form and the report stay.
+  // The indexed views (readIndexed below) are shown next to this read. Only a
+  // failed balance fails the position (brief 15c, 15b-L2). A revert of
+  // max_withdraw reads as 0 with its reason (the user's decision, brief 15b M1);
+  // a failed request of it, or of the other reads, leaves that figure null with why.
   async function readPosition(owner: string): Promise<VaultPosition> {
+    const unread = (err: unknown) => ({ value: null, ledger: 0, reason: `Not available: ${vaultError(err)}` });
+    const optional = (fn: string, args: xdr.ScVal[] = []) => read(fn, args).then((r) => ({ ...r, reason: undefined as string | undefined }), unread);
     const [balance, maxWithdraw, liquid, state] = await Promise.all([
       read("balance", [address(owner)]),
-      read("max_withdraw", [address(owner)]).then((r) => ({ ...r, reason: null as string | null }), (err) => ({ value: 0, ledger: 0, reason: vaultError(err) })),
-      read("liquid_assets"),
-      read("state"),
+      read("max_withdraw", [address(owner)]).then((r) => ({ ...r, reason: null as string | null }),
+        (err) => err?.reverted ? { value: 0, ledger: 0, reason: vaultError(err) } : unread(err)),
+      optional("liquid_assets"),
+      optional("state"),
     ]);
     const shares = BigInt(balance.value);
-    const value = shares > BigInt(0) ? BigInt((await read("convert_to_assets", [i128(shares)])).value) : BigInt(0);
+    const value = shares > ZERO ? await optional("convert_to_assets", [i128(shares)]) : { value: 0, ledger: 0, reason: undefined };
+    const units = (read: { value: any }) => read.value == null ? null : BigInt(read.value);
     return {
       ledger: Math.max(balance.ledger, maxWithdraw.ledger, liquid.ledger, state.ledger),
-      shares, value, maxWithdraw: BigInt(maxWithdraw.value), maxWithdrawReason: maxWithdraw.reason, liquid: BigInt(liquid.value), paused: Boolean(state.value.paused),
+      shares, value: units(value), maxWithdraw: units(maxWithdraw), maxWithdrawReason: maxWithdraw.reason, liquid: units(liquid),
+      paused: state.value == null ? null : Boolean(state.value.paused),
+      reasons: { value: value.reason, liquid: liquid.reason, paused: state.reason },
     };
   }
 
@@ -528,7 +559,7 @@ export function vaultClient(net: VaultNetworkConfig) {
       return await metrics();
     } catch (err) {
       const failed = { ok: false as const, reason: `Not available: ${vaultError(err)}` };
-      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, debts: failed, short: failed, health: failed, pool: null };
+      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, debts: failed, short: failed, health: failed, pool: undefined };
     }
   }
   async function metrics() {
@@ -562,7 +593,8 @@ export function vaultClient(net: VaultNetworkConfig) {
       short = { ...short, value: { ...short.value, valueReason, ...(!valueReason && mark.ok
         ? { value: mulDiv(short.value.amount, mark.value.price, BigInt(10) ** BigInt(xlm.decimals) * BigInt(100000), true), markLedger: mark.ledger } : {}) } };
     }
-    return { nav, pps, supply, holdings, collateral, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : null };
+    // The vault's Blend pool: null when it has none, undefined when config() was not read.
+    return { nav, pps, supply, holdings, collateral, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : undefined };
   }
 
   // The pool's reads behind blendHealth: positions, reserves, the oracle the pool names, and its prices.
@@ -624,17 +656,21 @@ export function vaultClient(net: VaultNetworkConfig) {
       signature = await signMessage(message);
     } catch (err: any) {
       const text = String(err?.message ?? err ?? "");
-      if (err?.code === -3 || /does not support/i.test(text)) throw new Error(REPORT_WALLET.unsupported);
+      // Only the wallet's refusal of signMessage itself: a refusal of getNetwork comes from the
+      // network check (assertNetwork), whose own sentence is passed on (brief 15c, 15b-L4).
+      if (err?.code === -3 || /does not support the "signMessage"/i.test(text)) throw new Error(REPORT_WALLET.unsupported);
       if (/reject|declin|denied|cancel/i.test(text)) throw new Error(REPORT_WALLET.declined);
       throw new Error(text || REPORT_WALLET.declined);
     }
-    let verified = false;
+    // Ed25519 verification refuses a signature that is not 64 bytes. The service takes only
+    // padded standard base64 (design.md 2.0), so the verified bytes are sent re-encoded so.
+    let bytes: Uint8Array | null = null;
     try {
-      const bytes = Uint8Array.from(atob(signature), (c) => c.charCodeAt(0));
-      verified = bytes.length === 64 && Keypair.fromPublicKey(owner).verifyMessage(message, bytes);
-    } catch { verified = false; }
-    if (!verified) throw new Error(REPORT_WALLET.mismatch);
-    return quantRequest(`${net.indexer}/withdraw-reports`, { owner, amount: amount.toString(), expires, nonce, signature });
+      bytes = Uint8Array.from(atob(signature), (c) => c.charCodeAt(0));
+      if (!Keypair.fromPublicKey(owner).verifyMessage(message, bytes)) bytes = null;
+    } catch { bytes = null; }
+    if (!bytes) throw new Error(REPORT_WALLET.mismatch);
+    return quantRequest(`${net.indexer}/withdraw-reports`, { owner, amount: amount.toString(), expires, nonce, signature: btoa(String.fromCharCode(...bytes)) });
   }
   async function readWithdrawReport(id: number): Promise<WithdrawReport> {
     return quantRequest(`${net.indexer}/withdraw-reports/${id}`);

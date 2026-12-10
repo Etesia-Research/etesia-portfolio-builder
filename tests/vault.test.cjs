@@ -58,6 +58,8 @@ function harness({ views = {}, sends = [], polls = [{ status: "SUCCESS", ledger:
     async simulateTransaction() {
       const { fn, args } = calls.contract.at(-1);
       const value = views[fn](...args);
+      // { revert }: the simulation answers with the call's error.
+      if (value?.revert) return { latestLedger: 70, error: value.revert };
       return { latestLedger: 70, result: { retval: typeof value === "number" ? i128(value) : value } };
     }
     async getAccount(address) { return new sdk.Account(address, "1"); }
@@ -193,7 +195,8 @@ test("position reads shares from balance and their value from convert_to_assets"
   const state = sdk.nativeToScVal({ paused: true });
   const h = harness({ views: { balance: () => 2000000000000, max_withdraw: () => 30, liquid_assets: () => 40, state: () => state, convert_to_assets: (shares) => Number(shares / BigInt(1000)) } });
   const position = await h.vault.readPosition(OWNER);
-  assert.deepEqual(position, { ledger: 70, shares: BigInt(2000000000000), value: BigInt(2000000000), maxWithdraw: BigInt(30), maxWithdrawReason: null, liquid: BigInt(40), paused: true });
+  assert.deepEqual(position, { ledger: 70, shares: BigInt(2000000000000), value: BigInt(2000000000), maxWithdraw: BigInt(30), maxWithdrawReason: null, liquid: BigInt(40), paused: true,
+    reasons: { value: undefined, liquid: undefined, paused: undefined } });
   const convert = h.calls.contract.find(c => c.fn === "convert_to_assets");
   assert.deepEqual(convert.args, [BigInt(2000000000000)]);
   const empty = harness({ views: { balance: () => 0, max_withdraw: () => 0, liquid_assets: () => 40, state: () => state, convert_to_assets: () => { throw new Error("not called"); } } });
@@ -203,14 +206,34 @@ test("position reads shares from balance and their value from convert_to_assets"
 test("M1: a revert of max_withdraw reads as 0 with its reason; the balance and its value are still read", async () => {
   const state = sdk.nativeToScVal({ paused: false });
   const pricing = `HostError: Error(Contract, #7)\n\nEvent log (newest first):\n   0: [Diagnostic Event] contract:${TESTNET.vault}, topics:[error, Error(Contract, #7)], data:["failing with contract error", 7]`;
-  const h = harness({ views: { balance: () => 2000000000000, max_withdraw: () => { throw new Error(pricing); }, liquid_assets: () => 40, state: () => state,
+  const h = harness({ views: { balance: () => 2000000000000, max_withdraw: () => ({ revert: pricing }), liquid_assets: () => 40, state: () => state,
     convert_to_assets: (shares) => Number(shares / BigInt(1000)) } });
   const position = await h.vault.readPosition(OWNER);
   assert.deepEqual([position.shares, position.value, position.maxWithdraw, position.ledger], [BigInt(2000000000000), BigInt(2000000000), BigInt(0), 70]);
   assert.equal(position.maxWithdrawReason, `${h.lib.VAULT_ERRORS[7]} (vault error 7)`);
-  // Any other read that reverts still fails the position: only max_withdraw has the user's rule.
-  const broken = harness({ views: { balance: () => { throw new Error("HostError: Error(Storage, MissingValue)"); }, max_withdraw: () => 0, liquid_assets: () => 40, state: () => state } });
+  // Only a failed balance fails the position.
+  const broken = harness({ views: { balance: () => ({ revert: "HostError: Error(Storage, MissingValue)" }), max_withdraw: () => 0, liquid_assets: () => 40, state: () => state } });
   await assert.rejects(broken.vault.readPosition(OWNER), /MissingValue/);
+  const offline = harness({ views: { balance: () => { throw new Error("Failed to fetch"); }, max_withdraw: () => 0, liquid_assets: () => 40, state: () => state } });
+  await assert.rejects(offline.vault.readPosition(OWNER), /Failed to fetch/);
+});
+
+test("15b-L2: the balance stays whenever it is read; a failed request is not a revert, and leaves its figure null with why", async () => {
+  const state = sdk.nativeToScVal({ paused: false });
+  const down = () => { throw new Error("Failed to fetch"); };
+  // A failed request of max_withdraw is not read as 0.
+  const h = harness({ views: { balance: () => 2000000000000, max_withdraw: down, liquid_assets: () => 40, state: () => state, convert_to_assets: (shares) => Number(shares / BigInt(1000)) } });
+  const position = await h.vault.readPosition(OWNER);
+  assert.deepEqual([position.shares, position.value, position.maxWithdraw, position.maxWithdrawReason], [BigInt(2000000000000), BigInt(2000000000), null, "Not available: Failed to fetch"]);
+  assert.throws(() => h.lib.wholePosition(position), { message: "Not available: Failed to fetch" });
+  // The other reads, reverted or failed: each figure null with its reason, the balance kept.
+  const rest = harness({ views: { balance: () => 2000000000000, max_withdraw: () => 30, liquid_assets: () => ({ revert: "HostError: Error(Contract, #12)" }), state: down, convert_to_assets: down } });
+  const partial = await rest.vault.readPosition(OWNER);
+  assert.deepEqual([partial.shares, partial.value, partial.maxWithdraw, partial.liquid, partial.paused], [BigInt(2000000000000), null, BigInt(30), null, null]);
+  assert.deepEqual(partial.reasons, { value: "Not available: Failed to fetch", liquid: "Not available: HostError: Error(Contract, #12)", paused: "Not available: Failed to fetch" });
+  assert.throws(() => rest.lib.wholePosition(partial), { message: "Not available: Failed to fetch" });
+  const whole = await harness({ views: { balance: () => 0, max_withdraw: () => 0, liquid_assets: () => 40, state: () => state } }).vault.readPosition(OWNER);
+  assert.equal(h.lib.wholePosition(whole), whole);
 });
 
 test("N5: a negative amount prints with its sign, below one unit too", () => {

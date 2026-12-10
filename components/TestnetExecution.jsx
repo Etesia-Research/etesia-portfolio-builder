@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import useStellarWalletStore from "@/stores/useStellarWalletStore";
-import { API_TX_SECONDS, DEADLINE_SECONDS, SHARE_DECIMALS, auditWarningShown, fromUnits, minBound, vaultClient } from "@/lib/vault";
+import { API_TX_SECONDS, DEADLINE_SECONDS, SHARE_DECIMALS, auditWarningShown, fromUnits, minBound, vaultClient, wholePosition } from "@/lib/vault";
 import { AuditWarning } from "@/components/VaultLive";
 import { TOLERANCE, impactLimit, liquiditySwaps, priceImpactBps, referenceIn, runKeep, testnetCheck, testnetLegs, tokenUnits } from "@/lib/execution";
 import { quantRequest } from "@/lib/quant";
@@ -195,7 +195,7 @@ export async function prepareRun(client, allocation, net, store) {
   if (unquoted) throw new Error(`${legLabel(unquoted)} has no quote (${sells[unquoted.key].error}), and the buys are sized on it. Nothing was signed; rebuild the allocation once the Soroswap API answers.`);
   const sold = Object.fromEntries(sellLegs.map((leg) => [leg.symbol, sells[leg.key].budgeted]));
   const { legs, kept, rows, capital } = testnetLegs(allocation, net, sold);
-  const position = legs.some((leg) => VAULT_LEGS.has(leg.kind)) ? await client.readPosition(owner) : null;
+  const position = legs.some((leg) => VAULT_LEGS.has(leg.kind)) ? wholePosition(await client.readPosition(owner)) : null;
   const quotes = { ...await quoteLegs(client, legs.filter((leg) => leg.kind !== "sell")), ...sells };
   return { plan: { legs, kept, rows, capital, quotes, check: testnetCheck(legs, account, position, net.soroswap.network), xlmKept: runKeep(legs, account), liquidity }, open, earlier };
 }
@@ -249,7 +249,7 @@ export async function runLegs({ client, owner, generatedAt, legs, states, store,
   const steep = impactProblem(pending, impacts, client.net, limit);
   if (steep) throw new Error(steep);
   const remaining = pending.filter((leg) => !((leg.kind === "swap" || leg.kind === "trustline") && unquoted.has(leg.symbol)));
-  const position = remaining.some((leg) => VAULT_LEGS.has(leg.kind)) ? await client.readPosition(owner) : null;
+  const position = remaining.some((leg) => VAULT_LEGS.has(leg.kind)) ? wholePosition(await client.readPosition(owner)) : null;
   const problem = testnetCheck(remaining, account, position, client.net.soroswap.network);
   if (problem) throw new Error(problem);
   for (const leg of remaining) {

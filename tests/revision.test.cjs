@@ -38,7 +38,8 @@ const MISSING = "HostError: Error(WasmVm, MissingValue)";
 // { value, ledger } or { error }, or a function of the call's native args;
 // `code` answers the instance ledger entry by role. scValToNative passes the
 // scripted values through, so the views return what the SDK would decode.
-// `closeTimes` answers getLedgers by ledger (default NOW; null: outside the RPC's history);
+// `closeTimes` answers getLedgers by ledger (default NOW; null: outside the RPC's history;
+// { sequence }: another ledger);
 // `signMessage` stands for the wallet's SEP-53 signature.
 function chain({ views = {}, code = {}, net = TESTNET, quant = async () => ({}), closeTimes = {}, signMessage } = {}) {
   const roles = { [net.vault]: "vault", [net.pricing]: "pricing", [ADAPTER]: "adapter", [POOL]: "pool", [ORACLE]: "oracle" };
@@ -62,7 +63,10 @@ function chain({ views = {}, code = {}, net = TESTNET, quant = async () => ({}),
       return { latestLedger: entry.ledger, entries: [{ val: { value: { val: { type: "scvContractInstance", value: { executable } } } } }] };
     }
     async getLedgers({ startLedger }) {
-      return { ledgers: closeTimes[startLedger] === null ? [] : [{ sequence: startLedger, ledgerCloseTime: String(closeTimes[startLedger] ?? NOW) }] };
+      const answer = closeTimes[startLedger];
+      // { sequence }: the RPC answers with another ledger than the one asked for.
+      if (answer?.sequence) return { ledgers: [{ sequence: answer.sequence, ledgerCloseTime: String(NOW) }] };
+      return { ledgers: answer === null ? [] : [{ sequence: startLedger, ledgerCloseTime: String(answer ?? NOW) }] };
     }
     async getLatestLedger() { return { sequence: 200, closeTime: String(NOW) }; }
   }
@@ -602,8 +606,10 @@ const FILLS = [
 const INDEXED = {
   history: view({ points: [{ ledger: 100, captured_at: "2026-12-10T07:00:00+00:00", share_price_usdc: 1, tvl_usdc: 1000 }, { ledger: 150, captured_at: "2026-12-10T08:30:00+00:00", share_price_usdc: null, tvl_usdc: null },
     { ledger: 200, captured_at: "2026-12-10T10:00:00+00:00", share_price_usdc: 1.01, tvl_usdc: 1510 }] }),
-  flows: view({ kinds: ["deposit", "withdraw", "basket"], events: [{ ledger: 100, kind: "deposit", data: { assets: "9990000000", shares: "1" } }, { ledger: 120, kind: "deposit", data: { assets: 5000000000, shares: 1 } },
-    { ledger: 180, kind: "withdraw", data: { assets: "100000000", shares: "1" } }] }),
+  flows: view({ kinds: ["deposit", "withdraw", "basket"], events: [{ ledger: 100, kind: "deposit", contract: TESTNET.vault, data: { assets: "9990000000", shares: "1" } },
+    { ledger: 120, kind: "deposit", contract: TESTNET.vault, data: { assets: 5000000000, shares: 1 } }, { ledger: 180, kind: "withdraw", contract: TESTNET.vault, data: { assets: "100000000", shares: "1" } }] }),
+  // The indexer has ingested every ledger up to 200 (its cursor is the first ledger not yet ingested).
+  summary: view({ indexer: { status: "fresh", next_ledger: 201, latest_ledger: 201, lag_ledgers: 1, gaps: [] } }),
   fills: view({ fills: FILLS }),
   allocations: view({ targets: [], holdings: [{ ledger: 100, captured_at: "x", assets: [{ asset: XLM, amount: 50, debt: 0, value_usdc: 5 }] },
     { ledger: 200, captured_at: "y", assets: [{ asset: XLM, amount: -60.5, debt: 60.5, value_usdc: -6.05 }] }] }),
@@ -640,16 +646,16 @@ test("D9-07: a figure that cannot be computed says why, never zero", () => {
   assert.equal(reasons({ ...INDEXED, history: undefined }).vault, "Not available: the history view is not read yet");
   assert.equal(reasons({ ...INDEXED, flows: { status: "error", error: "indexed for contract CX, not this vault" } }).vault, "Not available: the deposit and withdraw events view failed (indexed for contract CX, not this vault)");
   // A full page of events that starts after L0 may miss flows.
-  const full = Array.from({ length: 1000 }, (_, i) => ({ ledger: 101 + i / 10, kind: "deposit", data: { assets: "1" } }));
+  const full = Array.from({ length: 1000 }, (_, i) => ({ ledger: 101 + i / 10, kind: "deposit", contract: TESTNET.vault, data: { assets: "1" } }));
   assert.equal(reasons({ ...INDEXED, flows: view({ events: full }) }).vault, "Not available: the 1000 newest deposit and withdraw events do not reach back to ledger 100");
-  assert.equal(reasons({ ...INDEXED, flows: view({ events: [...INDEXED.flows.events, { ledger: 190, kind: "basket", data: {} }] }) }).vault,
+  assert.equal(reasons({ ...INDEXED, flows: view({ events: [...INDEXED.flows.events, { ledger: 190, kind: "basket", contract: TESTNET.vault, data: {} }] }) }).vault,
     "Not available: an in-kind redemption at ledger 190 is in the range, and its basket's value at that ledger is not indexed");
   // A call that also swaps AQUA cannot split its USDC: every short line says so.
   const mixed = [{ ...FILLS[0], transfers: [...FILLS[0].transfers, transfer(AQUA, TESTNET.vault, PAIR, "10")] }, FILLS[1]];
   const split = reasons({ ...INDEXED, fills: view({ fills: mixed }) });
   for (const key of ["proceeds", "buyBack", "interest", "openShort"]) assert.equal(split[key], `Not available: the execute ${"a".repeat(64)} swaps other assets in the same call, so its USDC cannot be split between the short and the long book`, key);
   assert.equal(split.vault, 20);
-  assert.equal(reasons(INDEXED, { ...CTX, pool: null }).proceeds, "Not available: the vault's Blend pool is not read yet");
+  assert.equal(reasons(INDEXED, { ...CTX, pool: undefined }).proceeds, "Not available: the vault's Blend pool is not read yet");
   const noMark = reasons({ ...INDEXED, allocations: view({ holdings: [INDEXED.allocations.holdings[0], { ledger: 200, captured_at: "y", assets: [{ asset: XLM, amount: 0, debt: 60.5, value_usdc: 0 }] }] }) });
   assert.equal(noMark.openShort, "Not available: the XLM mark at ledger 200 is not in its snapshot");
   assert.equal(reasons({ ...INDEXED, allocations: view({ holdings: [INDEXED.allocations.holdings[0]] }) }).interest, "Not available: no holdings snapshot at ledger 200");
@@ -673,4 +679,147 @@ test("D9-05: each order with its fills and each fill with its legs, a short said
   const other = renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: { ...INDEXED, orders: { status: "error", error: "indexed for contract CX, not this vault" } }, client }));
   assert.ok(!other.includes("Published targets (orders)") && textOf(other).includes("Unavailable · indexed for contract CX, not this vault"));
   assert.equal(lib.XLM_SHORT_BELOW_BPS, 250);
+});
+
+// ---- Follow-up 15c ----
+
+test("15b-H1: the PnL's flows are the vault's own events; the adapter's deposit and withdraw events are neither read nor counted", () => {
+  const { lib } = chain();
+  // The DeFindex adapter's events carry { amount, from }, no assets: the same flows seen from the adapter.
+  const adapter = [{ ledger: 130, kind: "deposit", contract: ADAPTER, data: { amount: "5000000000", from: contractId(40) } },
+    { ledger: 160, kind: "withdraw", contract: ADAPTER, data: { amount: "100000000", from: contractId(40) } }];
+  const events = [...INDEXED.flows.events, ...adapter].sort((x, y) => x.ledger - y.ledger);
+  near(lib.vaultPnl({ ...INDEXED, flows: view({ events }) }, CTX).vault, 20, "vault");
+  // The route's limit counts every event it returns: a full page of adapter events after L0 does not reach back.
+  const page = Array.from({ length: 1000 }, (_, i) => ({ ...adapter[0], ledger: 101 + i / 10 }));
+  assert.equal(lib.vaultPnl({ ...INDEXED, flows: view({ events: page }) }, CTX).vault.reason, "Not available: the 1000 newest deposit and withdraw events do not reach back to ledger 100");
+});
+
+test("15b-H1: a view that fails to render says so in its own panel, and the other panels stay", () => {
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const { client } = chain();
+  const broken = { ...INDEXED, history: view({ points: null }) };
+  const failed = "Not available: this view could not be shown (Cannot read properties of null";
+  const vault = textOf(renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: broken, client, pool: POOL })));
+  // The history panel and the PnL panel each say so; the orders and fills are still shown.
+  assert.equal(vault.split(failed).length - 1, 2, vault);
+  assert.ok(vault.includes("Published targets (orders) · newest 1 of 1") && vault.includes("Execute and unwind receipts (fills) · newest 2 of 2"), vault);
+  const metrics = textOf(renderToStaticMarkup(React.createElement(mod.VaultMetrics, { indexed: { ...broken, performance: view({ actual: {} }), events: view({ events: [], kinds: [] }) }, client })));
+  assert.ok(metrics.includes(`Max drawdown ${failed}`) && metrics.includes("Last rebalance"), metrics);
+  const position = textOf(renderToStaticMarkup(React.createElement(mod.IndexedPosition, { view: view({ shares_atomic: "1.5" }), contractShares: 1n }))).trim();
+  assert.ok(position.startsWith("Not available: this view could not be shown ("), position);
+  const fills = textOf(renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: { ...INDEXED, fills: view({ fills: [{ ...FILLS[0], closed_at: undefined, legs: null }] }) }, client, pool: POOL })));
+  assert.ok(fills.includes(failed.replace(" (Cannot read properties of null", "")) && fills.includes("Published targets (orders)"), fills);
+  // A failure in a component's own render: the boundary shows the same line until the data changes.
+  const { Contained } = mod;
+  const error = new Error("boom");
+  assert.deepEqual(Contained.getDerivedStateFromError(error), { error });
+  const boundary = new Contained({ data: 1, children: "child" });
+  boundary.state = { error, data: 1 };
+  assert.equal(textOf(renderToStaticMarkup(boundary.render())).trim(), "Not available: this view could not be shown (boom)");
+  assert.equal(Contained.getDerivedStateFromProps({ data: 1 }, { error, data: 1 }), null);
+  assert.deepEqual(Contained.getDerivedStateFromProps({ data: 2 }, { error, data: 1 }), { error: null, data: 2 });
+  boundary.state = { error: null, data: 1 };
+  assert.equal(boundary.render(), "child");
+});
+
+test("15b-M2: a figure read from events is given only when the indexed events reach L1, with no reported gap after L0", () => {
+  const { lib } = chain();
+  const EVENTS = ["vault", "proceeds", "buyBack", "interest", "openShort"];
+  const pnl = (summary) => lib.vaultPnl({ ...INDEXED, summary }, CTX);
+  const indexer = (next_ledger, gaps = []) => view({ indexer: { next_ledger, gaps: gaps.map(([start_ledger, end_ledger]) => ({ start_ledger, end_ledger, reason: "x", detected_at: "y" })) } });
+  const behind = pnl(indexer(200));
+  for (const key of EVENTS) assert.equal(behind[key].reason, "Not available: the indexed events reach ledger 199, before ledger 200", key);
+  near(behind.perShare, 0.01, "per share, from the snapshots");
+  for (const [a, b] of [[150, 160], [101, 101], [200, 200], [50, 250]]) {
+    const gap = pnl(indexer(300, [[a, b]]));
+    for (const key of EVENTS) assert.equal(gap[key].reason, `Not available: the indexer reports a gap in its events from ledger ${a} to ${b}`, `${a}-${b} ${key}`);
+  }
+  // A gap up to L0, or after L1, leaves the range whole.
+  for (const [a, b] of [[90, 100], [201, 210]]) near(pnl(indexer(300, [[a, b]])).vault, 20, `${a}-${b}`);
+  assert.equal(pnl(indexer(null)).vault.reason, "Not available: the indexer has not recorded how far its events reach");
+  assert.equal(pnl(undefined).proceeds.reason, "Not available: the summary view is not read yet");
+  assert.equal(pnl({ status: "error", error: "timeout" }).vault.reason, "Not available: the summary view failed (timeout)");
+});
+
+test("15b-L5: a vault with no Blend pool has a short leg of zero; a pool not read yet is a reason", async () => {
+  const { lib } = chain();
+  const none = lib.vaultPnl(INDEXED, { ...CTX, pool: null });
+  for (const key of ["proceeds", "buyBack", "interest", "openShort"]) near(none[key], 0, key);
+  assert.equal(lib.vaultPnl(INDEXED, { ...CTX, pool: undefined }).interest.reason, "Not available: the vault's Blend pool is not read yet");
+  // The desk hands over the pool as read: none given is not read yet, not a vault without a pool.
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const page = textOf(renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: INDEXED, client: chain().client })));
+  assert.ok(page.includes("Short · proceeds Not available: the vault's Blend pool is not read yet"), page);
+  // The live metrics name the pool only once config() is read: undefined before, null when the vault has none.
+  assert.equal((await chain().client.readMetrics()).pool, undefined);
+  const config = { ledger: 109, value: { assets: [], pool: null, max_price_age: 600n } };
+  assert.equal((await chain({ views: { "vault.config": config } }).client.readMetrics()).pool, null);
+});
+
+test("the S13 split gives up on a borrowing call that both sells and buys XLM", () => {
+  const { lib } = chain();
+  const both = [{ ...FILLS[0], transfers: [...FILLS[0].transfers, transfer(XLM, PAIR, TESTNET.vault, "10")] }, FILLS[1]];
+  const pnl = lib.vaultPnl({ ...INDEXED, fills: view({ fills: both }) }, CTX);
+  for (const key of ["proceeds", "buyBack", "interest", "openShort"])
+    assert.equal(pnl[key].reason, `Not available: the execute ${"a".repeat(64)} swaps other assets in the same call, so its USDC cannot be split between the short and the long book`, key);
+});
+
+test("a full page of events whose oldest is at L0 itself reaches back to L0", () => {
+  const { lib } = chain();
+  const page = Array.from({ length: 1000 }, () => ({ ledger: 100, kind: "deposit", contract: TESTNET.vault, data: { assets: "1" } }));
+  near(lib.vaultPnl({ ...INDEXED, flows: view({ events: page }) }, CTX).vault, 510, "vault");
+});
+
+test("a close time is the asked ledger's: another ledger in the RPC's answer is a reason", async () => {
+  assert.deepEqual((await chain({ views: shortViews(), closeTimes: { 109: { sequence: 110 } } }).client.readMetrics()).health,
+    { ok: false, reason: "Not available: the close time of ledger 109 is not in the RPC's history" });
+});
+
+test("15b-L3: a max_withdraw the keeper read as 0 is shown with the keeper's code", () => {
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const line = (report) => textOf(renderToStaticMarkup(React.createElement(mod.WithdrawReportStatus, { report, net: TESTNET }))).trim();
+  assert.equal(line({ status: "accepted", id: 17, amount: "500000000", serving_up_to: "400000000", max_withdraw: "0", max_withdraw_reason: "vault:Pricing", ledger: null }),
+    "Reported to the keeper (request 17): it frees USDC for up to 40 USDC; max withdraw now 0 USDC, read as 0 by the keeper (vault:Pricing). This page checks again every 60 seconds.");
+});
+
+test("15b-L4 and L6: a wallet blocked by the network check is told so; a signature is sent only as padded standard base64", async () => {
+  const key = sdk.Keypair.random(), owner = key.publicKey();
+  // Lobstr does not answer getNetwork, so the network check blocks it before it signs: its own sentence is shown.
+  const blocked = `Could not read the wallet's network (Lobstr does not support the "getNetwork" function); signing is blocked.`;
+  const lobstr = chain({ signMessage: async () => { throw new Error(blocked); } });
+  await assert.rejects(lobstr.client.reportWithdraw(owner, 300000000n), { message: blocked });
+  // An unpadded or wrapped signature is verified, then sent re-encoded as the service accepts it (design.md 2.0).
+  for (const form of [(b64) => b64.replace(/=+$/, ""), (b64) => `${b64.slice(0, 40)}\n${b64.slice(40)}`]) {
+    const sent = [];
+    const { client } = chain({ quant: async (path, body) => { sent.push(body); return { status: "accepted", id: 1 }; },
+      signMessage: async (m) => form(Buffer.from(key.signMessage(m)).toString("base64")) });
+    await client.reportWithdraw(owner, 300000000n);
+    assert.match(sent[0].signature, /^[A-Za-z0-9+/]{86}==$/);
+    assert.ok(key.verifyMessage(chain().lib.reportMessage({ network: "testnet", vault: TESTNET.vault, owner, amount: 300000000n, expires: sent[0].expires, nonce: sent[0].nonce }), Buffer.from(sent[0].signature, "base64")));
+  }
+  // A signature that is not 64 bytes does not verify, even when its first 64 bytes do.
+  const sent = [];
+  const { client } = chain({ quant: async (path, body) => { sent.push(body); return {}; },
+    signMessage: async (m) => Buffer.concat([Buffer.from(key.signMessage(m)), Buffer.from([0])]).toString("base64") });
+  await assert.rejects(client.reportWithdraw(owner, 300000000n), { message: chain().lib.REPORT_WALLET.mismatch });
+  assert.equal(sent.length, 0);
+});
+
+test("N-b: the report button is disabled while the wallet's prompt is open", () => {
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const form = (reporting) => mod.AmountForm({ client: { net: TESTNET, preview: async () => 0n, vaultError: String }, kind: "withdraw", max: 0n, initial: "30", onSubmit() {}, onReport() {}, reporting });
+  const button = (node) => find(node, (n) => n.type === "button" && textIn(n).startsWith("Sign and ask the keeper"));
+  assert.equal(button(form(true)).props.disabled, true);
+  assert.equal(button(form(false)).props.disabled, false);
+});
+
+test("15b-L2 on the page: a figure not read shows its reason beside the balance, which stays", () => {
+  const position = { shares: 5n * 10n ** 12n, value: null, maxWithdraw: null, maxWithdrawReason: "Not available: Failed to fetch", liquid: null, paused: null, ledger: 11,
+    reasons: { value: "Not available: Failed to fetch", liquid: "Not available: timeout", paused: "Not available: 503" } };
+  const page = textOf(desk(vaults, TESTNET, { seed: { 0: ACCOUNT, 1: position } }).html("testnet"));
+  assert.ok(page.includes("Vault shares 5 shares"), page);
+  assert.ok(page.includes("Share value — convert_to_assets(balance) · Not available: Failed to fetch"), page);
+  assert.ok(page.includes("while a short is open · Not available: Failed to fetch") && !page.includes("Max withdraw read as 0: Not available"), page);
+  assert.ok(page.includes("Vault liquid USDC — liquid_assets() · Not available: timeout") && page.includes("Deposits — state().paused · Not available: 503"), page);
 });

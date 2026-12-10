@@ -472,6 +472,16 @@ test("a failed vault read keeps the testnet account and blocks only builds that 
   await flush(); await flush();
   const read = page.state[2];
   assert.deepEqual([read.owner, read.account, read.position, read.accountError, read.positionError], ["A", TESTNET_ACCOUNT.account, undefined, null, "RPC 503"]);
+  // A position read with a figure left null (brief 15c, 15b-L2) is a failed read here, with that figure's reason.
+  const partial = { ...client, readPosition: async () => ({ ...TESTNET_ACCOUNT.position, value: null, reasons: { value: "Not available: Failed to fetch" } }) };
+  const fresh = [];
+  fresh[2] = null; fresh[3] = "executed"; fresh[5] = TESTNET_COINS; fresh[16] = "testnet";
+  const again = harness(fresh, vaults, { vaultClient: () => partial });
+  again.render();
+  again.effects.find((fn) => fn.toString().includes("phase !== 'executed'"))();
+  again.requests[0].resolve({ XLM: 100 });
+  await flush(); await flush();
+  assert.deepEqual([again.state[2].position, again.state[2].positionError], [undefined, "Not available: Failed to fetch"]);
   // USDC for an XLM basket never needs the vault: Build stays enabled and builds.
   const usdc = testnetPage({ USDC: { percent: 100 } }, { vaultClient: () => "client", valueSources: async () => ({ USDC: { quantity: 500000000n, value: 500000000n, minOut: 500000000n } }) }, read);
   assert.match(text(usdc.tree), /Could not read the vault position \(RPC 503\)\./);

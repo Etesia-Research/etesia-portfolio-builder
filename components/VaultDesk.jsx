@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useStellarWalletStore from "@/stores/useStellarWalletStore";
 import { initWalletKit, connectWallet, disconnectWallet } from "@/components/stellar/walletKit";
 import NetworkSwitch from "@/components/NetworkSwitch";
@@ -27,12 +27,26 @@ function Row({ label, value, note }) {
   return <div className="execution-quote"><strong>{label}</strong><span>{value}</span>{note && <span className="data-note">{note}</span>}</div>;
 }
 
+// A view that cannot be shown says so in its own place, and the rest of the page
+// stays: the position, the forms and the report (brief 15c, 15b-H1; text approved by the user).
+const failedView = (err) => <p role="status" className="data-note" style={{ color: 'var(--bad)' }}>{`Not available: this view could not be shown (${err instanceof Error ? err.message : String(err)})`}</p>;
+function shown(render) {
+  try { return render(); } catch (err) { return failedView(err); }
+}
+// The same for a failure in a component's own render, until its data changes.
+export class Contained extends Component {
+  state = { error: null, data: undefined };
+  static getDerivedStateFromProps(props, state) { return props.data !== state.data ? { error: null, data: props.data } : null; }
+  static getDerivedStateFromError(error) { return { error }; }
+  render() { return this.state.error ? failedView(this.state.error) : this.props.children; }
+}
+
 // One indexed view: its freshness label always, its content only when the view has data.
 function Panel({ title, view, children }) {
   return <>
     <h4 style={{ marginTop: 24 }}>{title}</h4>
     <p role="status" className="data-note" style={statusColor(view)}>{freshness(view)}</p>
-    {usable(view) && children()}
+    {usable(view) && shown(children)}
   </>;
 }
 
@@ -40,10 +54,10 @@ function Panel({ title, view, children }) {
 // "unavailable", never a stand-in), any warning about it, and each view's freshness label.
 function Metric({ label, views, value, warning }) {
   const list = Object.entries(views);
-  const shown = list.some(([, view]) => !view) ? '…' : list.every(([, view]) => usable(view)) ? value() ?? 'unavailable' : 'unavailable';
+  const text = list.some(([, view]) => !view) ? '…' : list.every(([, view]) => usable(view)) ? shown(() => value() ?? 'unavailable') : 'unavailable';
   return <div>
     <dt>{label}</dt>
-    <dd>{shown}</dd>
+    <dd>{text}</dd>
     {warning && <dd className="data-note" data-status="stale">{warning}</dd>}
     {list.map(([name, view]) => <dd key={name} className="data-note" data-status={view?.status ?? 'loading'}>{list.length > 1 ? `${name} · ` : ''}{freshness(view)}</dd>)}
   </div>;
@@ -103,7 +117,7 @@ export function VaultMetrics({ indexed, client }) {
 }
 
 // D5-06: vault views from the indexer (D5-05 routes), each labelled fresh, stale, missing or unavailable.
-export function IndexedVault({ indexed, client, pool = null }) {
+export function IndexedVault({ indexed, client, pool }) {
   const { net, eventDetail, targetLabel, weightsLabel, fillLabel } = client;
   const { summary, history, allocations, performance, events, orders, fills } = indexed;
   return <section className="execution-routes">
@@ -169,11 +183,11 @@ export function IndexedVault({ indexed, client, pool = null }) {
         <td>{txLink(o.tx_hash, net)}</td><td>{o.fills.length ? o.fills.map(hash => <span key={hash}>{txLink(hash, net)} </span>) : 'None'}</td></tr>)}</tbody>
     </table></div>}</Panel>
     <p role="status" className="data-note" style={statusColor(fills)}>{freshness(fills)}</p>
-    {usable(fills) && <div className="alloc-table"><table className="performance-table">
+    {usable(fills) && shown(() => <div className="alloc-table"><table className="performance-table">
       <caption>Execute and unwind receipts (fills) · newest {Math.min(10, fills.fills.length)} of {fills.fills.length}</caption>
       <thead><tr><th scope="col">Time</th><th scope="col">Fill</th><th scope="col">Detail</th><th scope="col">Tx</th></tr></thead>
       <tbody>{fills.fills.slice(-10).reverse().map(f => <tr key={f.id}><th scope="row">{when(f.closed_at)}</th><td>{f.kind}</td><td>{fillLabel(f)}</td><td>{txLink(f.tx_hash, net)}</td></tr>)}</tbody>
-    </table></div>}
+    </table></div>)}
 
     <Panel title="Rebalance and Blend-yield events" view={events}>{() => events.events.length === 0 ? <p className="data-note">No rebalance or yield events indexed yet.</p> : <div className="alloc-table"><table className="performance-table">
       <caption>Newest {Math.min(20, events.events.length)} of the latest {events.events.length} returned ({events.kinds.join(', ')})</caption>
@@ -189,12 +203,12 @@ export function IndexedVault({ indexed, client, pool = null }) {
 export function PnlPanel({ indexed, client, pool }) {
   const { net } = client;
   const xlm = net.assets.XLM;
-  const pnl = vaultPnl(indexed, { vault: net.vault, usdc: net.usdc.contract, xlm: xlm?.address ?? '', usdcDecimals: net.usdc.decimals, xlmDecimals: xlm?.decimals ?? 7, pool });
   const show = (figure, format) => figure.ok ? `${format(figure.value)} · ledgers ${figure.from} → ${figure.to}` : figure.reason;
   const money = (value) => `${num(value)} USDC`;
   return <>
     <h4 style={{ marginTop: 24 }}>PnL · specification 13, over the indexed history window</h4>
-    <div className="execution-quote-list">
+    {shown(() => { const pnl = vaultPnl(indexed, { vault: net.vault, usdc: net.usdc.contract, xlm: xlm?.address ?? '', usdcDecimals: net.usdc.decimals, xlmDecimals: xlm?.decimals ?? 7, pool });
+      return <div className="execution-quote-list">
       <Row label="PnL per share" value={show(pnl.perShare, money)} />
       <Row label="Share-price return" value={show(pnl.return, pct)} />
       <Row label="Vault PnL" value={show(pnl.vault, money)} />
@@ -202,7 +216,7 @@ export function PnlPanel({ indexed, client, pool }) {
       <Row label="Short · buy-back cost" value={show(pnl.buyBack, money)} />
       <Row label="Short · borrow interest" value={show(pnl.interest, money)} />
       <Row label="Short · open" value={show(pnl.openShort, money)} />
-    </div>
+    </div>; })}
     <p className="data-note">Per share: the indexer's share price, cut to the 7 decimals of USDC (specification 13 reads it at 12 decimals). Vault PnL: equity at the last snapshot less equity at the first, less deposits, plus withdrawals in between. Short leg: USDC from selling borrowed XLM, USDC spent buying back XLM that is repaid, borrow interest and the open short, valued at the last snapshot's mark.</p>
   </>;
 }
@@ -210,17 +224,19 @@ export function PnlPanel({ indexed, client, pool }) {
 // The indexed position next to the contract read of the same shares.
 export function IndexedPosition({ view, contractShares }) {
   if (!usable(view)) return <Row label="Indexed shares" value="—" note={freshness(view)} />;
-  const match = contractShares == null ? null : BigInt(view.shares_atomic) === contractShares;
-  return <>
-    <Row label="Indexed shares" value={`${num(view.shares, 12)} shares`} note={`${freshness(view)}${match == null ? '' : match ? ' · matches the contract read' : ' · differs from the contract read (indexer lag or a missed event)'}`} />
-    <Row label="Indexed value" value={`${num(view.value_usdc)} USDC`} note={`shares × indexed share price ${num(view.share_price_usdc)} USDC (as of ${when(view.share_price_as_of)}) · ${view.flows.length} indexed deposits and withdrawals`} />
-  </>;
+  return shown(() => {
+    const match = contractShares == null ? null : BigInt(view.shares_atomic) === contractShares;
+    return <>
+      <Row label="Indexed shares" value={`${num(view.shares, 12)} shares`} note={`${freshness(view)}${match == null ? '' : match ? ' · matches the contract read' : ' · differs from the contract read (indexer lag or a missed event)'}`} />
+      <Row label="Indexed value" value={`${num(view.value_usdc)} USDC`} note={`shares × indexed share price ${num(view.share_price_usdc)} USDC (as of ${when(view.share_price_as_of)}) · ${view.flows.length} indexed deposits and withdrawals`} />
+    </>;
+  });
 }
 
 // Beside the report button (text approved by the user).
 export const REPORT_NOTE = "Your wallet asks you to sign a message, not a transaction. It names this vault, your address, the amount and an expiry, and moves no funds. The keeper acts only on a report signed by the account that holds the shares.";
 
-export function AmountForm({ client, kind, max, maxReason = null, disabled, onSubmit, onReport, initial = '' }) {
+export function AmountForm({ client, kind, max, maxReason = null, disabled, onSubmit, onReport, reporting = false, initial = '' }) {
   const { net, preview, vaultError } = client;
   const [amount, setAmount] = useState(initial);
   const [quote, setQuote] = useState(null);
@@ -244,7 +260,7 @@ export function AmountForm({ client, kind, max, maxReason = null, disabled, onSu
       ? <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>Above the USDC balance of {usdc(max, net)}.</p>
       : <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>{maxReason ? `Max withdraw read as 0: ${maxReason}` : `This account can withdraw up to ${usdc(max, net)} now. For more, ask the keeper to free USDC, then withdraw again.`}</p>)}
     {overMax && kind === 'withdraw' && onReport && <>
-      <button className="btn ghost" disabled={disabled} onClick={() => onReport(units)}>Sign and ask the keeper to free {usdc(units, net)}</button>
+      <button className="btn ghost" disabled={disabled || reporting} onClick={() => onReport(units)}>Sign and ask the keeper to free {usdc(units, net)}</button>
       <p className="data-note">{REPORT_NOTE}</p>
     </>}
     {quote?.amount === amount && <p className="data-note">Simulation preview · {kind === 'deposit'
@@ -270,7 +286,7 @@ export function WithdrawReportStatus({ report, net }) {
     : report.status === 'closed' ? 'The request is closed: its hold ended or the share balance fell. Report again if a withdraw is still above the maximum.'
     : report.status === 'refused' ? `The keeper refused the request on its own chain check${report.detail ? `: ${report.detail.replace(/\.$/, '')}` : ''}.`
     : !WAITING.has(report.status) ? `The keeper answered with a status this page does not know (${report.status}), so it stopped checking. Report again if a withdraw is still above the maximum.`
-    : `Reported to the keeper (request ${report.id}): it frees USDC for up to ${amount(report.serving_up_to)}; max withdraw now ${amount(report.max_withdraw)}${at}. This page checks again every ${METRICS_REFRESH_SECONDS} seconds.${report.lastCheck ? ` Last check failed: ${report.lastCheck}` : ''}`;
+    : `Reported to the keeper (request ${report.id}): it frees USDC for up to ${amount(report.serving_up_to)}; max withdraw now ${amount(report.max_withdraw)}${report.max_withdraw_reason ? `, read as 0 by the keeper (${report.max_withdraw_reason})` : ''}${at}. This page checks again every ${METRICS_REFRESH_SECONDS} seconds.${report.lastCheck ? ` Last check failed: ${report.lastCheck}` : ''}`;
   return <p role="status" className="data-note" style={report.error ? { color: 'var(--bad)' } : undefined}>{text}</p>;
 }
 const WAITING = new Set(['accepted', 'open', 'acting']);
@@ -402,7 +418,7 @@ export default function VaultDesk({ slug, network }) {
     <section className="execution-routes"><p className="vault-strategy">{vault.longShort}</p></section>
     <LiveMetrics metrics={live.metrics} net={net} assetSymbol={assetSymbol} />
     <ContractStatus status={live.status} net={net} />
-    <VaultMetrics indexed={indexed} client={client} />
+    <Contained data={indexed}><VaultMetrics indexed={indexed} client={client} /></Contained>
     <button className="btn ghost" onClick={refreshIndexed}>Refresh indexed data</button>
 
     <div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">02</span><h2>Wallet — connect on {network}</h2><span className="meta">Freighter/Varial · xBull</span></div>
@@ -428,11 +444,11 @@ export default function VaultDesk({ slug, network }) {
         {readError && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{readError}</p>}
         {position && <div className="execution-quote-list">
           <Row label="Vault shares" value={shares(position.shares)} note="balance(owner) · contract token, 12 decimals" />
-          <Row label="Share value" value={usdc(position.value, net)} note="convert_to_assets(balance)" />
-          <Row label="Max withdraw" value={usdc(position.maxWithdraw, net)} note={`max_withdraw(owner) · the vault's USDC on hand plus the collateral it can release, within its debt bound while a short is open${position.maxWithdrawReason ? ` · Max withdraw read as 0: ${position.maxWithdrawReason}` : ''}`} />
-          <Row label="Vault liquid USDC" value={usdc(position.liquid, net)} note="liquid_assets()" />
-          <Row label="Deposits" value={position.paused ? 'Paused' : 'Open'} note="state().paused" />
-          <IndexedPosition view={indexed.position} contractShares={position.shares} />
+          <Row label="Share value" value={usdc(position.value, net)} note={`convert_to_assets(balance)${position.reasons?.value ? ` · ${position.reasons.value}` : ''}`} />
+          <Row label="Max withdraw" value={usdc(position.maxWithdraw, net)} note={`max_withdraw(owner) · the vault's USDC on hand plus the collateral it can release, within its debt bound while a short is open${!position.maxWithdrawReason ? '' : position.maxWithdraw == null ? ` · ${position.maxWithdrawReason}` : ` · Max withdraw read as 0: ${position.maxWithdrawReason}`}`} />
+          <Row label="Vault liquid USDC" value={usdc(position.liquid, net)} note={`liquid_assets()${position.reasons?.liquid ? ` · ${position.reasons.liquid}` : ''}`} />
+          <Row label="Deposits" value={position.paused == null ? '—' : position.paused ? 'Paused' : 'Open'} note={`state().paused${position.reasons?.paused ? ` · ${position.reasons.paused}` : ''}`} />
+          <Contained data={indexed.position}><IndexedPosition view={indexed.position} contractShares={position.shares} /></Contained>
         </div>}
         <button className="btn ghost" disabled={!!busy} onClick={() => { refresh(); refreshIndexed(); }}>Refresh</button>
       </section>
@@ -449,7 +465,7 @@ export default function VaultDesk({ slug, network }) {
         </div>
         <div className="col">
           <h5>② Partial withdraw · withdraw_bounded</h5>
-          <AmountForm client={client} kind="withdraw" max={position?.maxWithdraw ?? null} maxReason={position?.maxWithdrawReason ?? null} disabled={!ready || !position || position.shares <= BigInt(0)} onSubmit={amount => run('withdraw', () => withdraw(address, amount))} onReport={onReport} />
+          <AmountForm client={client} kind="withdraw" max={position?.maxWithdraw ?? null} maxReason={position?.maxWithdrawReason ?? null} disabled={!ready || !position || position.shares <= BigInt(0)} onSubmit={amount => run('withdraw', () => withdraw(address, amount))} onReport={onReport} reporting={!!withdrawReport?.sending} />
           <WithdrawReportStatus report={withdrawReport} net={net} />
           <h5 style={{ marginTop: 24 }}>③ Full exit · redeem_bounded</h5>
           <p className="data-note">Redeems the whole share balance for USDC, accepting at least 0.5% below preview_redeem. It fails if the value of your shares is above your max withdraw.</p>
@@ -472,7 +488,7 @@ export default function VaultDesk({ slug, network }) {
 
     {/* The detailed indexed views come after the deposit desk, so the deposit is reached directly. */}
     <div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">{!(connected && address) ? '03' : receipts.length ? '07' : '06'}</span><h2>Vault — indexed history and events</h2><span className="meta">Indexer · flagship vault</span></div>
-    <IndexedVault indexed={indexed} client={client} pool={live.metrics?.pool ?? null} />
+    <Contained data={indexed}><IndexedVault indexed={indexed} client={client} pool={live.metrics?.pool} /></Contained>
     <footer className="data-footer"><span>ETESIA RESEARCH</span><span>{net.label} · vault {net.vault} · position values read from the contract · vault metrics from the indexer, labelled by freshness</span></footer>
   </div>;
 }

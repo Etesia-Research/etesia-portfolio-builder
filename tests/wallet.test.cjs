@@ -37,6 +37,8 @@ function harness(config = TESTNET, restored = null) {
     getNetwork: async () => {
       calls.getNetwork++;
       if (wallet.id === "xbull") throw { code: -3, message: 'xBull does not support the "getNetwork" function' };
+      // The kit's Lobstr module rejects getNetwork too (sdk/modules/lobstr.module.ts).
+      if (wallet.id === "lobstr") throw { code: -3, message: 'Lobstr does not support the "getNetwork" function' };
       return { network: "wallet", networkPassphrase: wallet.passphrase };
     },
     signTransaction: async (xdr, opts) => {
@@ -44,6 +46,7 @@ function harness(config = TESTNET, restored = null) {
       if (wallet.signError) throw wallet.signError;
       return { signedTxXdr: `signed:${xdr}` };
     },
+    signMessage: async (message, opts) => { calls.messages = [...(calls.messages ?? []), { message, opts }]; return { signedMessage: `signed:${message}` }; },
     disconnect: async () => { calls.disconnect++; },
   };
   const module = (id, name) => ({ [`${name.toUpperCase()}_ID`]: id, [`${name}Module`]: class { constructor() { this.id = id; } } });
@@ -171,4 +174,19 @@ test("a page's wallet refuses to sign a transaction built for another network", 
   await assert.rejects(h.walletKit.signTx("XDR", MAINNET.passphrase), /signs on Stellar testnet only/);
   assert.equal(h.calls.sign.length, 0);
   assert.equal(await h.walletKit.signTx("XDR", TESTNET.passphrase), "signed:XDR");
+});
+
+test("a message is signed for the connected address on the page's network, after the network check", async () => {
+  const h = harness();
+  await h.connect();
+  assert.equal(await h.walletKit.signMessage("report"), "signed:report");
+  assert.deepEqual(h.calls.messages, [{ message: "report", opts: { networkPassphrase: TESTNET.passphrase, address: "GTESTER" } }]);
+  assert.equal(h.calls.getNetwork, 2);
+});
+
+test("15b-L4: Lobstr does not answer getNetwork, so the network check blocks it before any message is signed", async () => {
+  const h = harness(MAINNET);
+  await h.connect("lobstr");
+  await assert.rejects(h.walletKit.signMessage("report"), { message: 'Could not read the wallet\'s network (Lobstr does not support the "getNetwork" function); signing is blocked.' });
+  assert.equal(h.calls.messages, undefined);
 });
