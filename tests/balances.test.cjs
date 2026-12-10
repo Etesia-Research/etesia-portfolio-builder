@@ -740,7 +740,7 @@ test("testnet mode: the vault card shows only the testnet vault's two indexed fi
   const entry = nodes(tree).find(node => node.type?.loader);
   assert.match(String(entry.type.loader), /components\/VaultCatalogEntry/);
   assert.deepEqual(entry.props, { indexer: "vaults/flagship" });
-  assert.match(text(tree), /Testnet vault · pre-2026-12-16-reset/);
+  assert.match(text(tree), /Testnet vault · pre-2026-12-16-reset-t3/);
   assert.deepEqual(links(tree), ["/stellar_tf_vault/testnet"]);
   // No simulated (mainnet research) analytics, correlation pill or factsheet link in testnet mode.
   assert.ok(!/simulated|Sharpe|Market cap|ρ|Window|factsheet/i.test(text(tree)), text(tree));

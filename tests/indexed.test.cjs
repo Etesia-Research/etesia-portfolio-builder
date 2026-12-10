@@ -172,7 +172,7 @@ test("the testnet vault page mounts the indexed vault section before any wallet 
     "@/components/stellar/walletKit": { initWalletKit() {}, connectWallet() {}, disconnectWallet() {} } }, { window: { location: { search: "" } } });
   const html = renderToStaticMarkup(React.createElement(VaultDesk, { slug: "stellar_tf_vault", network: "testnet" }));
   assert.ok(html.includes("Vault — indexed metrics"));
-  assert.ok(html.includes("Key metrics · Stellar testnet vault (pre-2026-12-16-reset), indexed"));
+  assert.ok(html.includes("Key metrics · Stellar testnet vault (pre-2026-12-16-reset-t3), indexed"));
   assert.ok(html.includes("Vault summary") && html.includes("Reading the indexer…"));
   // The deposit is reached directly: the wallet comes right after the key metrics, the detailed panels after it.
   assert.ok(html.indexOf("Key metrics") < html.indexOf("Connect wallet") && html.indexOf("Connect wallet") < html.indexOf("Vault summary"));
@@ -235,7 +235,7 @@ function catalogEntry() {
 test("the vault page's key metrics show the indexed testnet vault metrics, each with its freshness", () => {
   const { IndexedVaultEntry } = catalogEntry();
   const html = renderToStaticMarkup(React.createElement(IndexedVaultEntry, { indexed: fixtures }));
-  for (const text of ["Key metrics · Stellar testnet vault (pre-2026-12-16-reset), indexed", "1.0006921 USDC", "1,000.8164 USDC",
+  for (const text of ["Key metrics · Stellar testnet vault (pre-2026-12-16-reset-t3), indexed", "1.0006921 USDC", "1,000.8164 USDC",
     "USDC 90.00% vs 2.5% target · XLM 10.00% vs 12% target · tRESERVE — vs 85.5% target · holdings at 2026-11-11 12:50 UTC · target epoch 3 expired at 2026-11-11 12:26 UTC",
     'data-status="stale">Latest snapshot at 2026-11-11 12:55 UTC failed (holdings vault:Pricing); showing the last successful snapshot at 2026-11-11 12:50 UTC.',
     "2026-11-11 05:00 UTC · plan · nonce 46 · equity 1000.5 → 1000.4 USDC", `${TESTNET.explorerUrl}/tx/${hash("a")}`,
