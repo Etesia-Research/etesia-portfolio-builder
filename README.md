@@ -99,7 +99,7 @@ Keys never reach the browser. On testnet the wallet signs each transaction and t
 
 ## Related
 
-- `data/testnet-manifest.json` is a copy of `deploy/testnet/t3-vault.json` in [stellar_vault](https://github.com/Etesia-Research/stellar_vault).
+- `data/testnet-manifest.json` is a copy of `deploy/testnet/t3-vault-r2.json` in [stellar_vault](https://github.com/Etesia-Research/stellar_vault).
 - The Etesia quant service (allocation, indexer, metrics API) is a separate private service.
 
 ## More detail

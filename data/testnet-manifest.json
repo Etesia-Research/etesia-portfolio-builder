@@ -1,13 +1,23 @@
 {
-  "label": "Testnet deployment of release v0.2.0-rc.1; Etesia-deployed copies of mainnet code and Etesia-issued stand-in assets are labelled; no mainnet claim",
+  "label": "Testnet deployment of release v0.2.0-rc.2, reached by upgrade of the release v0.2.0-rc.1 contracts at the same addresses; Etesia-deployed copies of mainnet code and Etesia-issued stand-in assets are labelled; no mainnet claim",
   "network_epoch": "pre-2026-12-16-reset-t3",
   "passphrase": "Test SDF Network ; September 2015",
   "release": {
-    "tag": "v0.2.0-rc.1",
-    "commit": "dba7b70bb06c4ca5b64ca2c6d5d3b3aca9d2adc2",
+    "tag": "v0.2.0-rc.2",
+    "commit": "7ad422621c7b35cb500343413c709d8165be5a15",
     "assets": {
-      "etesia-pricing.wasm": "da95daa123ca385ee0de7e712609128afb294b6cf27a8fdcb74f1ad1ecea3a09",
-      "etesia-vault.wasm": "926fbd4874b2d6ef439a20c59793c9b2b5e4b3b4fef3fe07b181515542fced4f"
+      "etesia-pricing.wasm": "9273bcff7fd72f9fdb015bd9d0fcc8d1c75a9fe1331cea68a7fe68e46f283969",
+      "etesia-vault.wasm": "ec71740b604237df902b4ce7f5119c92d103ecd1f9dfb8e36ae37899958d37f9",
+      "etesia-defindex-adapter.wasm": "9ac2b54c29deab4bc623a067bc3179d5f96f6bf2430a32b7f7ed2b4d2a142e2b"
+    }
+  },
+  "previous": {
+    "manifest": "deploy/testnet/t3-vault.json",
+    "sha256": "9ad59db8b0938f50264a5d3d874f59d0107301fa365ffcce948bc9dcfc2b6b0d",
+    "release": "v0.2.0-rc.1",
+    "code": {
+      "CCSQBTVMSEZBZQMFTH3KYBJQSTRUIJCAR2SK7RPNUGWVQ4M3ZVKK672L": "926fbd4874b2d6ef439a20c59793c9b2b5e4b3b4fef3fe07b181515542fced4f",
+      "CAENPTP3UQZKY7HZ73SQ43SCTQXZNUDHKRETOZ5N6ZNEOAYVKMCYO4RN": "da95daa123ca385ee0de7e712609128afb294b6cf27a8fdcb74f1ad1ecea3a09"
     }
   },
   "aggregator": "CCRVMFYFWL4P62SIZ5XJEOMN24GWC2PMLOYBZSDO2HIMPXY4JTLUZVCL",
@@ -36,6 +46,52 @@
       "label": "Etesia-seeded pair"
     }
   ],
+  "comet": [
+    {
+      "address": "CDZCJMSAVQLKB3JF76LRGAGIOI4GA2W6XVBCWMWLN6J7UV5Z6NF5GDYU",
+      "label": "Etesia-deployed Comet pool of USDC and XLM, from the pinned mainnet code",
+      "controller": "GAQKH3PL27IA7HE4NXFAXCUYI2POXVYVEDZOZUTXYWZEYCPDD5CRDUVY",
+      "tokens": [
+        "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+      ],
+      "swap_fee": "30000"
+    }
+  ],
+  "aquarius": {
+    "router": "CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD",
+    "label": "third-party router and pools",
+    "pools": [
+      {
+        "tokens": [
+          "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+          "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+        ],
+        "hash": "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e",
+        "address": "CBXVVJ5BOTUVRPXUY54LXFILWC4ZTJWRP2GIVHBMOEAOPHSLGHBG3NNP",
+        "executable": {
+          "external_ref": {
+            "executable_owner": "CDD3G6M2JSJLXBYLY4N6WLWVU2LB5UGPSKFO5ZV4M6BMYQY555Q6FA46",
+            "tag": "amm.constant"
+          }
+        }
+      },
+      {
+        "tokens": [
+          "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+          "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+        ],
+        "hash": "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0",
+        "address": "CAM2FIEZINPFYA6T6ACWHBJVIOJSJHGMTCSPJK7HFWBRGU2PLU2BED4F",
+        "executable": {
+          "external_ref": {
+            "executable_owner": "CDD3G6M2JSJLXBYLY4N6WLWVU2LB5UGPSKFO5ZV4M6BMYQY555Q6FA46",
+            "tag": "amm.constant"
+          }
+        }
+      }
+    ]
+  },
   "assets": [
     {
       "address": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
@@ -156,11 +212,64 @@
     },
     "usdc_note": "Testnet only: the provider's usdc is the base key of the stand-in's Reflector feed, not the vault's USDC; the vault never asks the provider for USDC"
   },
+  "adapter": {
+    "id": "CDJM2WLEG2W25D6WKSCJSKR2CX6YTQFKHDC7RKTBD2ALVYUGWFYEOQDG",
+    "asset": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+    "vault": "CCSQBTVMSEZBZQMFTH3KYBJQSTRUIJCAR2SK7RPNUGWVQ4M3ZVKK672L",
+    "parent": "CD6UQVUB3HWKR6UHACDVXH2MNHIHEJJT7RUGI3A2ARZGYMNJG2P6UAJE"
+  },
+  "defindex": {
+    "factory": "CDSCWE4GLNBYYTES2OCYDFQA2LLY4RBIAX6ZI32VSUXD7GO6HRPO4A32",
+    "factory_code": "baba1e5e12e7f83b49f6f2b6b17f7bc672e38c08dca74f77d66d569c522cfec8",
+    "vault": "CD6UQVUB3HWKR6UHACDVXH2MNHIHEJJT7RUGI3A2ARZGYMNJG2P6UAJE",
+    "vault_code": "f345228dca59c6605789620e9ec62ff4847a0927c33dac7581a955fe746016be",
+    "name": "DeFindex-Vault-Etesia via DeFindex",
+    "symbol": "etDFX",
+    "roles": {
+      "emergency_manager": "GCVI25VJYHIDZYGUW62ZCH6N2NWUVJGSCPLJP6UV2MMM5BVYBFVUFLPQ",
+      "fee_receiver": "GAQKH3PL27IA7HE4NXFAXCUYI2POXVYVEDZOZUTXYWZEYCPDD5CRDUVY",
+      "manager": "GAQKH3PL27IA7HE4NXFAXCUYI2POXVYVEDZOZUTXYWZEYCPDD5CRDUVY",
+      "rebalance_manager": "GDGCL46KVU6FR2BU32PUGS7KBQCE6U4375JCR7NHU3PMX5K3O7VXJT7N"
+    },
+    "assets": [
+      {
+        "address": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        "strategies": [
+          {
+            "address": "CDJM2WLEG2W25D6WKSCJSKR2CX6YTQFKHDC7RKTBD2ALVYUGWFYEOQDG",
+            "name": "Etesia vault",
+            "paused": false
+          }
+        ]
+      }
+    ],
+    "mainnet_pins": {
+      "factory": "b0fe36b2b294d0af86846ccc4036279418907b60f6f74dae752847ae9d3bca0e",
+      "vault": "ae3409a4090bc087b86b4e9b444d2b8017ccd97b90b069d44d005ab9f8e1468b"
+    },
+    "note": "Created through the official DeFindex testnet factory. The factory and vault code on testnet differ from the mainnet hashes pinned in fixtures/wasm; the interfaces are the same."
+  },
   "vaults": {
     "flagship": {
       "id": "CCSQBTVMSEZBZQMFTH3KYBJQSTRUIJCAR2SK7RPNUGWVQ4M3ZVKK672L",
       "ledger": 6175043,
       "admin": "GAQKH3PL27IA7HE4NXFAXCUYI2POXVYVEDZOZUTXYWZEYCPDD5CRDUVY",
+      "aqua_pools": [
+        [
+          [
+            "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+            "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+          ],
+          "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e"
+        ],
+        [
+          [
+            "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+            "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+          ],
+          "b2e02fcfca6c96f8ad5cbd84e7784a777b36d9c96a2459402c4f458462aab7f0"
+        ]
+      ],
       "assets": [
         {
           "address": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
@@ -193,6 +302,7 @@
       },
       "guardian": "GCVI25VJYHIDZYGUW62ZCH6N2NWUVJGSCPLJP6UV2MMM5BVYBFVUFLPQ",
       "max_debt_bps": 0,
+      "max_health_bps": 17500,
       "max_leg_bps": 2000,
       "max_loss_bps": 200,
       "max_price_age": 3600,
@@ -207,32 +317,38 @@
       "route_contracts": [
         "CBR76WMT6J733CCVBP23M2EL5QGP5HXLPEFNFZGZ7IB6QHOJAHP7YM3V",
         "CC47HAL6FXYPVBQ6LIHKDZFVYS7XJW3N6TGRAZJSXOB2URUDTOY555UA",
-        "CAFMOVOMZ2ODRTTWUTFIUI63GAKQT3CTXWJ6PE5UT75IUCJVLHSHRSND"
+        "CAFMOVOMZ2ODRTTWUTFIUI63GAKQT3CTXWJ6PE5UT75IUCJVLHSHRSND",
+        "CDZCJMSAVQLKB3JF76LRGAGIOI4GA2W6XVBCWMWLN6J7UV5Z6NF5GDYU"
       ],
       "router": "CCRVMFYFWL4P62SIZ5XJEOMN24GWC2PMLOYBZSDO2HIMPXY4JTLUZVCL",
       "usdc": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
       "locked": false,
-      "schema_version": 1
+      "schema_version": 2,
+      "adapter": "CDJM2WLEG2W25D6WKSCJSKR2CX6YTQFKHDC7RKTBD2ALVYUGWFYEOQDG"
     }
   },
   "code": {
-    "CCSQBTVMSEZBZQMFTH3KYBJQSTRUIJCAR2SK7RPNUGWVQ4M3ZVKK672L": "926fbd4874b2d6ef439a20c59793c9b2b5e4b3b4fef3fe07b181515542fced4f",
-    "CAENPTP3UQZKY7HZ73SQ43SCTQXZNUDHKRETOZ5N6ZNEOAYVKMCYO4RN": "da95daa123ca385ee0de7e712609128afb294b6cf27a8fdcb74f1ad1ecea3a09",
+    "CCSQBTVMSEZBZQMFTH3KYBJQSTRUIJCAR2SK7RPNUGWVQ4M3ZVKK672L": "ec71740b604237df902b4ce7f5119c92d103ecd1f9dfb8e36ae37899958d37f9",
+    "CAENPTP3UQZKY7HZ73SQ43SCTQXZNUDHKRETOZ5N6ZNEOAYVKMCYO4RN": "9273bcff7fd72f9fdb015bd9d0fcc8d1c75a9fe1331cea68a7fe68e46f283969",
     "CCRVMFYFWL4P62SIZ5XJEOMN24GWC2PMLOYBZSDO2HIMPXY4JTLUZVCL": "72138d720c2d89831906a5f6e88dcf832abda02125fa32e9f0ebf1714041901f",
     "CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD": "4b95bbf9caec2c6e00c786f53c5f392c2fcdb8435ac0a862ab5e0645eb65824c",
     "CDP3HMUH6SMS3S7NPGNDJLULCOXXEPSHY4JKUKMBNQMATHDHWXRRJTBY": "86285a9234d3f0d687eaf88efe8d5d72172b38c9a86624c9934c0cbf2aff2993",
     "CBR76WMT6J733CCVBP23M2EL5QGP5HXLPEFNFZGZ7IB6QHOJAHP7YM3V": "8447525edd62f72ffaf52136358034657ea0511a8fec1cd0ebde649f86cca464",
     "CC47HAL6FXYPVBQ6LIHKDZFVYS7XJW3N6TGRAZJSXOB2URUDTOY555UA": "8447525edd62f72ffaf52136358034657ea0511a8fec1cd0ebde649f86cca464",
     "CAFMOVOMZ2ODRTTWUTFIUI63GAKQT3CTXWJ6PE5UT75IUCJVLHSHRSND": "8447525edd62f72ffaf52136358034657ea0511a8fec1cd0ebde649f86cca464",
+    "CDZCJMSAVQLKB3JF76LRGAGIOI4GA2W6XVBCWMWLN6J7UV5Z6NF5GDYU": "d735c3395f59510172cf5cf838823a1389b97cfec6bf24e580e9bd77d2b3e687",
     "CDWFAZ3ATRBZJ6XUPYTQDIJQH5GNKTURFDZCDF6YYTZYJVOCTNXXBBTZ": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
     "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63": "25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439",
     "CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP": "25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439",
+    "CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD": "d60eac1cfc21f1172a6151341c201b7ba56741387ab2eebc222149672d029cc0",
+    "CDJM2WLEG2W25D6WKSCJSKR2CX6YTQFKHDC7RKTBD2ALVYUGWFYEOQDG": "9ac2b54c29deab4bc623a067bc3179d5f96f6bf2430a32b7f7ed2b4d2a142e2b",
+    "CD6UQVUB3HWKR6UHACDVXH2MNHIHEJJT7RUGI3A2ARZGYMNJG2P6UAJE": "f345228dca59c6605789620e9ec62ff4847a0927c33dac7581a955fe746016be",
     "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU": "stellar-asset",
     "CBZQQZDBYHMJ4MNETOHCEE25P67WVWSZRJOMTGYXS7PCUPCPYCCVCORN": "stellar-asset",
     "CCOF6WEYQQUFIMR4SEVELW4AGZAOYMGZCYCQVXN7AFGWZXXVEDPXQ5K7": "stellar-asset",
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC": "stellar-asset"
   },
-  "code_ledger": 6175432,
+  "code_ledger": 6191450,
   "transactions": {
     "r1_pricing_upload": {
       "signer": "etesia-admin",
@@ -291,6 +407,176 @@
           "hash": "18ec88dc6f43945e673a04fdd56335dffea7855da573fd407d779b87a67a91d2",
           "ledger": 6175430,
           "created_at": "2026-12-10T11:06:40+00:00"
+        }
+      ]
+    },
+    "r1_extend_feed_instance": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "b97ed7bbce4c2b55c6ead4dbedb297de74f0de483c1775d5d8a21ee3121c2653",
+          "ledger": 6175785,
+          "created_at": "2026-12-10T11:36:15+00:00"
+        }
+      ]
+    },
+    "r1_first_deposit": {
+      "signer": "etesia-exit-drill",
+      "transactions": [
+        {
+          "hash": "1300c2dde16aecf4e8381e8aaad75cdbea7de705ece7a7fc59efae7575d16d19",
+          "ledger": 6175788,
+          "created_at": "2026-12-10T11:36:30+00:00"
+        }
+      ]
+    },
+    "r2_pay_admin_usdc": {
+      "signer": "etesia-liquidity",
+      "transactions": [
+        {
+          "hash": "d289e18dd8833106ae2bd778f1f34640f32e669775c243234c33f839a7e3616d",
+          "ledger": 6178517,
+          "created_at": "2026-12-10T15:23:55+00:00"
+        }
+      ]
+    },
+    "r2_comet_deploy": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "152df0bd6ffbfc19313a5ffba3e362de18518b04de8a8fe51f6462ff83a0728e",
+          "ledger": 6178518,
+          "created_at": "2026-12-10T15:24:00+00:00"
+        }
+      ]
+    },
+    "r2_comet_init": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "2ed48f500f143da304e91314de1e3611a40d27314a91e8080d6d03a8db3e2ed6",
+          "ledger": 6178520,
+          "created_at": "2026-12-10T15:24:10+00:00"
+        }
+      ]
+    },
+    "r2_pricing_upload": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "3ffd647acaaa002c467a2c0e2a1a44ed82116fb01db9bf0081f0b2efe86c5a19",
+          "ledger": 6191179,
+          "created_at": "2026-12-11T08:59:06+00:00"
+        }
+      ]
+    },
+    "r2_provider_upgrade": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "f1be6ecef0bbd8faa4c7a44e7e944d8f9b58b4202741bda0f3d66600cd345c38",
+          "ledger": 6191181,
+          "created_at": "2026-12-11T08:59:16+00:00"
+        }
+      ]
+    },
+    "r2_allowance": {
+      "signer": "etesia-exit-drill",
+      "transactions": [
+        {
+          "hash": "c3cf065e852e8117c2f27601b6f7027c170ceeb4f6c4bde4e13e7485ea466cd6",
+          "ledger": 6191191,
+          "created_at": "2026-12-11T09:00:06+00:00"
+        }
+      ]
+    },
+    "r2_vault_upload": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "483162c43f4510f9f9fb9f21e6a80f87939cfcdcfdf555aa5cde1fb3a0b88e61",
+          "ledger": 6191193,
+          "created_at": "2026-12-11T09:00:16+00:00"
+        }
+      ]
+    },
+    "r2_vault_upgrade": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "8dc1423eba4234594e4c302983d959bfc453c78ff9dab118537b4d65a0f959d8",
+          "ledger": 6191197,
+          "created_at": "2026-12-11T09:00:36+00:00"
+        }
+      ]
+    },
+    "r2_vault_migrate": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "6891023b90db8f4d8638089310792186050fcb31cf6f7717ce7f9a527bc5188d",
+          "ledger": 6191200,
+          "created_at": "2026-12-11T09:00:51+00:00"
+        }
+      ]
+    },
+    "r2_adapter_upload": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "8b226be151c9790de5f5e23651937f7c25be7266cf411f1fd71592004b1616bb",
+          "ledger": 6191367,
+          "created_at": "2026-12-11T09:14:46+00:00"
+        }
+      ]
+    },
+    "r2_adapter_deploy": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "e41340c556d3eec0235889ee9dbadac94ebb1db6c09419996cfefe1b7035ae73",
+          "ledger": 6191368,
+          "created_at": "2026-12-11T09:14:51+00:00"
+        }
+      ]
+    },
+    "r2_defindex_create": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "955abb3c1052b47a7342b06344c2dfcce7ff1076342ff4b22a3fecc3e0c05fb4",
+          "ledger": 6191370,
+          "created_at": "2026-12-11T09:15:01+00:00"
+        }
+      ]
+    },
+    "r2_adapter_bind": {
+      "signer": "etesia-admin",
+      "transactions": [
+        {
+          "hash": "b4346c2071d018f2e99092e41ba617f043bc298af9a2ef374b9d36e38f5d2a12",
+          "ledger": 6191372,
+          "created_at": "2026-12-11T09:15:11+00:00"
+        }
+      ]
+    },
+    "r2_defindex_deposit": {
+      "signer": "etesia-exit-drill",
+      "transactions": [
+        {
+          "hash": "e80bde744ca4904209590fd38d4f3676802b14f0a26f47c45c3301c04e9095ab",
+          "ledger": 6191374,
+          "created_at": "2026-12-11T09:15:21+00:00"
+        }
+      ]
+    },
+    "r2_defindex_invest": {
+      "signer": "etesia-executor",
+      "transactions": [
+        {
+          "hash": "2379c9aa4d624d3c85e44d0b9b69fb6768a33d13716f7643467a4f7f008cae17",
+          "ledger": 6191376,
+          "created_at": "2026-12-11T09:15:31+00:00"
         }
       ]
     }

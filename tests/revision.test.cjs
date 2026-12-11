@@ -100,21 +100,23 @@ const schema2 = {
   code: { vault: { hash: NEW_VAULT_HASH, ledger: 7000001 }, pricing: { hash: NEW_PRICING_HASH, ledger: 7000002 }, adapter: { hash: ADAPTER_HASH, ledger: 7000003 } },
 };
 const WITH_ADAPTER = { ...TESTNET, adapter: ADAPTER };
+const NO_ADAPTER = { ...TESTNET, adapter: null };
 
 test("the manifest's pricing contract and adapter reach the network config; a manifest without an adapter has none", () => {
   assert.equal(TESTNET.pricing, testnetManifest.provider.id);
-  assert.equal(TESTNET.adapter, null);
+  assert.equal(TESTNET.adapter, testnetManifest.adapter.id);
   const endpoints = { ...TESTNET };
   assert.equal(network.vaultNetwork({ ...testnetManifest, adapter: { id: ADAPTER } }, endpoints).adapter, ADAPTER);
+  assert.equal(network.vaultNetwork({ ...testnetManifest, adapter: undefined }, endpoints).adapter, null);
 });
 
 test("status panel, schema 1 unlocked: each contract's code is read back from its instance, Upgradable, its authority and schema, no adapter, and the warning shows", async () => {
-  const { lib, client } = chain(schema1);
+  const { lib, client } = chain({ ...schema1, net: NO_ADAPTER });
   const status = await client.readStatus();
   assert.deepEqual(status.vault.code, { ok: true, value: { kind: "wasm", hash: VAULT_HASH }, ledger: 6176613 });
   assert.deepEqual(status.pricing.code, { ok: true, value: { kind: "wasm", hash: PRICING_HASH }, ledger: 6176613 });
   assert.deepEqual([status.vault.schema.value, status.pricing.schema.value, status.adapter], [1, 1, null]);
-  const html = textOf(renderToStaticMarkup(React.createElement(live(lib).ContractStatus, { status, net: TESTNET })));
+  const html = textOf(renderToStaticMarkup(React.createElement(live(lib).ContractStatus, { status, net: NO_ADAPTER })));
   assert.ok(html.includes(`installed code WASM ${VAULT_HASH} · ledger 6176613`), html);
   assert.ok(html.includes(`installed code WASM ${PRICING_HASH} · ledger 6176613`));
   assert.ok(html.includes("Vault · upgradable or locked Upgradable locked() · ledger 6176613"));

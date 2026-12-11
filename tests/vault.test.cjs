@@ -99,8 +99,8 @@ function harness({ views = {}, sends = [], polls = [{ status: "SUCCESS", ledger:
 
 test("network config comes from the copied manifest", () => {
   const bytes = fs.readFileSync(manifestPath);
-  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "9ad59db8b0938f50264a5d3d874f59d0107301fa365ffcce948bc9dcfc2b6b0d");
-  for (const source of [path.join(root, "../etesia-vault"), path.join(root, "../../etesia-vault")].map(dir => path.join(dir, "deploy/testnet/t3-vault.json"))) {
+  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), "67baa8579f4b7c88d90d917f536e267d06c66db00e6f1b7215f1389b984ed3a7");
+  for (const source of [path.join(root, "../etesia-vault"), path.join(root, "../../etesia-vault")].map(dir => path.join(dir, "deploy/testnet/t3-vault-r2.json"))) {
     if (fs.existsSync(source)) assert.deepEqual(bytes, fs.readFileSync(source));
   }
   assert.equal(TESTNET.passphrase, sdk.Networks.TESTNET);

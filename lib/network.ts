@@ -3,8 +3,8 @@
 // doc-checked: developers.stellar.org "Networks" (passphrases, public RPC and
 //   Horizon endpoints for testnet). The testnet values come from the copied
 //   pre-reset deployment manifest (data/testnet-manifest.json, sha256
-//   9ad59db8b0938f50264a5d3d874f59d0107301fa365ffcce948bc9dcfc2b6b0d, copied
-//   from etesia-vault/deploy/testnet/t3-vault.json), so the vault
+//   67baa8579f4b7c88d90d917f536e267d06c66db00e6f1b7215f1389b984ed3a7, copied
+//   from etesia-vault/deploy/testnet/t3-vault-r2.json), so the vault
 //   and USDC ids cannot drift from the deployed contracts, and the manifest's
 //   passphrase must match the network it is used on.
 
