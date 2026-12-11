@@ -26,6 +26,10 @@ const statusColor = (view) => !view || view.status === 'fresh' ? undefined : { c
 function Row({ label, value, note }) {
   return <div className="execution-quote"><strong>{label}</strong><span>{value}</span>{note && <span className="data-note">{note}</span>}</div>;
 }
+// One figure of a tile grid (.vault-metrics dl): its label, its value and its source.
+function Tile({ label, value, note }) {
+  return <div data-metric={label}><dt>{label}</dt><dd>{value}</dd>{note && <dd className="data-note">{note}</dd>}</div>;
+}
 
 // A view that cannot be shown says so in its own place, and the rest of the page
 // stays: the position, the forms and the report (brief 15c, 15b-H1; text approved by the user).
@@ -224,12 +228,12 @@ export function PnlPanel({ indexed, client, pool }) {
 
 // The indexed position next to the contract read of the same shares.
 export function IndexedPosition({ view, contractShares }) {
-  if (!usable(view)) return <Row label="Indexed shares" value="—" note={freshness(view)} />;
+  if (!usable(view)) return <Tile label="Indexed shares" value="—" note={freshness(view)} />;
   return shown(() => {
     const match = contractShares == null ? null : BigInt(view.shares_atomic) === contractShares;
     return <>
-      <Row label="Indexed shares" value={`${num(view.shares, 12)} shares`} note={`${freshness(view)}${match == null ? '' : match ? ' · matches the contract read' : ' · differs from the contract read (indexer lag or a missed event)'}`} />
-      <Row label="Indexed value" value={`${num(view.value_usdc)} USDC`} note={`shares × indexed share price ${num(view.share_price_usdc)} USDC (as of ${when(view.share_price_as_of)}) · ${view.flows.length} indexed deposits and withdrawals`} />
+      <Tile label="Indexed shares" value={`${num(view.shares, 12)} shares`} note={`${freshness(view)}${match == null ? '' : match ? ' · matches the contract read' : ' · differs from the contract read (indexer lag or a missed event)'}`} />
+      <Tile label="Indexed value" value={`${num(view.value_usdc)} USDC`} note={`shares × indexed share price ${num(view.share_price_usdc)} USDC (as of ${when(view.share_price_as_of)}) · ${view.flows.length} indexed deposits and withdrawals`} />
     </>;
   });
 }
@@ -443,14 +447,14 @@ export default function VaultDesk({ slug, network }) {
       <section className="execution-routes">
         {!position && !readError && <p role="status" className="data-note">Reading the vault…</p>}
         {readError && <p role="alert" className="data-note" style={{ color: 'var(--bad)' }}>{readError}</p>}
-        {position && <div className="execution-quote-list">
-          <Row label="Vault shares" value={shares(position.shares)} note="balance(owner) · contract token, 12 decimals" />
-          <Row label="Share value" value={usdc(position.value, net)} note={`convert_to_assets(balance)${position.reasons?.value ? ` · ${position.reasons.value}` : ''}`} />
-          <Row label="Max withdraw" value={usdc(position.maxWithdraw, net)} note={`max_withdraw(owner) · the vault's USDC on hand plus the collateral it can release, within its debt bound while a short is open${!position.maxWithdrawReason ? '' : position.maxWithdraw == null ? ` · ${position.maxWithdrawReason}` : ` · Max withdraw read as 0: ${position.maxWithdrawReason}`}`} />
-          <Row label="Vault liquid USDC" value={usdc(position.liquid, net)} note={`liquid_assets()${position.reasons?.liquid ? ` · ${position.reasons.liquid}` : ''}`} />
-          <Row label="Deposits" value={position.paused == null ? '—' : position.paused ? 'Paused' : 'Open'} note={`state().paused${position.reasons?.paused ? ` · ${position.reasons.paused}` : ''}`} />
+        {position && <div className="vault-metrics"><dl>
+          <Tile label="Vault shares" value={shares(position.shares)} note="balance(owner) · contract token, 12 decimals" />
+          <Tile label="Share value" value={usdc(position.value, net)} note={`convert_to_assets(balance)${position.reasons?.value ? ` · ${position.reasons.value}` : ''}`} />
+          <Tile label="Max withdraw" value={usdc(position.maxWithdraw, net)} note={`max_withdraw(owner) · the vault's USDC on hand plus the collateral it can release, within its debt bound while a short is open${!position.maxWithdrawReason ? '' : position.maxWithdraw == null ? ` · ${position.maxWithdrawReason}` : ` · Max withdraw read as 0: ${position.maxWithdrawReason}`}`} />
+          <Tile label="Vault liquid USDC" value={usdc(position.liquid, net)} note={`liquid_assets()${position.reasons?.liquid ? ` · ${position.reasons.liquid}` : ''}`} />
+          <Tile label="Deposits" value={position.paused == null ? '—' : position.paused ? 'Paused' : 'Open'} note={`state().paused${position.reasons?.paused ? ` · ${position.reasons.paused}` : ''}`} />
           <Contained data={indexed.position}><IndexedPosition view={indexed.position} contractShares={position.shares} /></Contained>
-        </div>}
+        </dl></div>}
         <button className="btn ghost" disabled={!!busy} onClick={() => { refresh(); refreshIndexed(); }}>Refresh</button>
       </section>
 

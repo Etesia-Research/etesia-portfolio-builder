@@ -117,13 +117,11 @@ test("status panel, schema 1 unlocked: each contract's code is read back from it
   assert.deepEqual(status.pricing.code, { ok: true, value: { kind: "wasm", hash: PRICING_HASH }, ledger: 6176613 });
   assert.deepEqual([status.vault.schema.value, status.pricing.schema.value, status.adapter], [1, 1, null]);
   const html = textOf(renderToStaticMarkup(React.createElement(live(lib).ContractStatus, { status, net: NO_ADAPTER })));
-  assert.ok(html.includes(`installed code WASM ${VAULT_HASH} · ledger 6176613`), html);
-  assert.ok(html.includes(`installed code WASM ${PRICING_HASH} · ledger 6176613`));
-  assert.ok(html.includes("Vault · upgradable or locked Upgradable locked() · ledger 6176613"));
-  assert.ok(html.includes("Pricing · upgradable or locked Upgradable"));
-  assert.ok(html.includes(`Vault · upgrade authority ${AUTHORITY}`) && html.includes("Vault · schema version 1 schema_version() · ledger 6176613"));
-  assert.ok(html.includes(`No adapter on ${TESTNET.label}`));
-  assert.ok(html.includes("every 60 seconds"));
+  // Every read at one ledger: the heading names it once.
+  assert.ok(html.includes(`Contract status · ${TESTNET.label} chain · ledger 6176613 · every 60 s`), html);
+  assert.ok(html.includes(`Vault ${TESTNET.vault} Upgradable · schema 1 Code WASM ${VAULT_HASH} Upgrade authority ${AUTHORITY} Pricing contract`), html);
+  assert.ok(html.includes(`Pricing contract ${TESTNET.pricing} Upgradable · schema 1 Code WASM ${PRICING_HASH} Upgrade authority ${AUTHORITY}`), html);
+  assert.ok(html.includes(`DeFindex adapter No adapter on ${TESTNET.label}`));
   assert.equal(lib.auditWarningShown(status), true);
 });
 
@@ -133,9 +131,11 @@ test("status panel, schema 2 locked: other hashes read back, Locked, the adapter
   const html = textOf(renderToStaticMarkup(React.createElement(live(lib).ContractStatus, { status, net: WITH_ADAPTER })));
   for (const hash of [NEW_VAULT_HASH, NEW_PRICING_HASH, ADAPTER_HASH]) assert.ok(html.includes(`WASM ${hash}`), hash);
   assert.ok(!html.includes(VAULT_HASH) && !html.includes(PRICING_HASH));
-  assert.ok(html.includes("Vault · upgradable or locked Locked locked() · ledger 7000001") && html.includes("Pricing · upgradable or locked Locked locked() · ledger 7000002"));
-  assert.ok(html.includes("Vault · schema version 2") && html.includes("Pricing · schema version 2"));
-  assert.ok(html.includes(`Adapter · vault ${TESTNET.vault} vault() · ledger 7000003`) && html.includes(`Adapter · DeFindex vault ${PARENT}`));
+  // Each card read at its own ledger: the heading names the latest, a card another names its own once.
+  assert.ok(html.includes(`Contract status · ${TESTNET.label} chain · ledger 7000002 · every 60 s`), html);
+  assert.ok(html.includes(`Vault ${TESTNET.vault} Locked · schema 2 Code WASM ${NEW_VAULT_HASH} Upgrade authority ${AUTHORITY} Ledger 7000001 Pricing contract`), html);
+  assert.ok(html.includes(`Pricing contract ${TESTNET.pricing} Locked · schema 2 Code WASM ${NEW_PRICING_HASH} Upgrade authority ${AUTHORITY} DeFindex adapter`), html);
+  assert.ok(html.includes(`DeFindex vault ${PARENT} Code WASM ${ADAPTER_HASH} Vault ${TESTNET.vault} Upgrade authority`) && html.includes("· ledger 7000001 Ledger 7000003 Read with"), html);
   assert.equal(lib.auditWarningShown(status), false);
 });
 
@@ -158,11 +158,11 @@ test("a view or an instance the deployed code lacks is shown as not available wi
   assert.deepEqual(status.adapter.parent, { ok: false, reason: "Not bound to a DeFindex vault yet" });
   assert.equal(status.adapter.code.ok, false);
   const html = textOf(renderToStaticMarkup(React.createElement(live(lib).ContractStatus, { status, net: WITH_ADAPTER })));
-  assert.ok(html.includes("Pricing · upgradable or locked Not available: the deployed code has no locked() view"));
-  assert.ok(html.includes("External reference, not a WASM hash"));
-  assert.ok(html.includes("Adapter · DeFindex vault Not bound to a DeFindex vault yet"));
-  assert.ok(html.includes(`installed code Not available: no contract instance at ${ADAPTER} on ${TESTNET.label}`), html);
-  assert.ok(!/Upgradable|Locked/.test(html.split("Pricing · upgradable or locked")[1].split("Pricing · upgrade authority")[0]));
+  assert.ok(html.includes(`Pricing contract ${TESTNET.pricing} Not available: the deployed code has no locked() view · schema`), html);
+  assert.ok(html.includes("Code External reference, not a WASM hash"));
+  assert.ok(html.includes("DeFindex vault Not bound to a DeFindex vault yet"));
+  assert.ok(html.includes(`Code Not available: no contract instance at ${ADAPTER} on ${TESTNET.label}`), html);
+  assert.ok(!/Upgradable|Locked/.test(html.split("Pricing contract")[1].split("Upgrade authority")[0]));
   assert.equal(lib.auditWarningShown(status), true);
 });
 
@@ -201,15 +201,16 @@ test("live metrics: NAV, share price, supply, holdings, collateral, debt, short 
   assert.deepEqual(m.health, { ok: true, value: { collateral: 95000000000n, debt: 76000000000n, floorBps: 11000, firstLedger: 107 }, ledger: 109 });
   assert.equal(lib.METRICS_REFRESH_SECONDS, 60);
   const html = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: m, net: TESTNET, assetSymbol: client.assetSymbol })));
-  assert.ok(html.includes(`Live metrics · read from the ${TESTNET.label} contracts every 60 seconds`));
+  // Two figures read at 104: the heading names it; a figure at another ledger names its own.
+  assert.ok(html.includes(`Live metrics · ${TESTNET.label} contracts · ledger 104 · every 60 s`), html);
   assert.ok(html.includes("NAV 2500 USDC total_assets() · ledger 101"), html);
   assert.ok(html.includes("Share price 1.002 USDC convert_to_assets(one share), after pending fees · ledger 102"));
   assert.ok(html.includes("Share supply 24950.099800399201 shares total_supply() · ledger 103"));
-  assert.ok(html.includes("Collateral 10000 USDC USDC collateral in the Blend pool, holdings() · ledger 104"));
-  assert.ok(html.includes("Debt 72200 XLM debt in the Blend pool, holdings() · ledger 104"));
+  assert.ok(html.includes("Collateral 10000 USDC USDC collateral in the Blend pool, holdings() Debt"));
+  assert.ok(html.includes("Debt 72200 XLM debt in the Blend pool, holdings() Short size"));
   assert.ok(html.includes("Short size 72200 XLM ≈ 7220 USDC (mark at ledger 106)"));
   assert.ok(html.includes("Health factor 1.2500 · floor 1.1000 effective collateral ÷ effective debt on the Blend pool's oracle · ledgers 107–109"), html);
-  assert.ok(html.includes("Holdings USDC 500 · 0 · 10000 · 0 | XLM 0 · 0 · 0 · 72200"));
+  assert.ok(html.includes("Holdings Asset Spot Blend supply Collateral Debt USDC 500 0 10000 0 XLM 0 0 0 72200 holdings()"), html);
 });
 
 test("with no debt open, the short and the health factor say so; a missing view leaves its figures not available, never zero", async () => {
@@ -830,9 +831,9 @@ test("D9-12: each live figure carries its ledger and its age; the PnL its histor
   const { lib, client } = chain();
   const m = { nav: { ok: true, value: 25000000000n, ledger: 101 }, supply: { ok: false, reason: "Not available: no total_supply() view" } };
   const html = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: m, net: TESTNET, assetSymbol: client.assetSymbol, readAt: Date.now() - 30000 })));
-  assert.match(html, /NAV 2500 USDC total_assets\(\) · ledger 101 · read (29|30|31) s ago/);
-  // A figure not read has no age, only its reason.
-  assert.ok(html.includes("Share supply Not available: no total_supply() view total_supply() Holdings"), html);
+  // The figures read at the heading's ledger take its ledger and age; a figure not read has only its reason.
+  assert.match(html, /Live metrics · Stellar testnet contracts · ledger 101 · read (29|30|31) s ago · every 60 s NAV 2500 USDC total_assets\(\) Share price/);
+  assert.ok(html.includes("Share supply Not available: no total_supply() view total_supply() Collateral"), html);
   const { mod } = desk(vaults, TESTNET, { seed: {} });
   const history = { ...INDEXED.history, as_of: "2026-12-10T10:00:00+00:00", age_seconds: 600 };
   const pnl = textOf(renderToStaticMarkup(React.createElement(mod.PnlPanel, { indexed: { ...INDEXED, history }, client, pool: POOL })));
@@ -842,12 +843,12 @@ test("D9-12: each live figure carries its ledger and its age; the PnL its histor
 test("the adapter's upgrade line follows the vault's lock; the notice's reserve sentence shows where the vault holds USTRY", async () => {
   const locked = chain({ ...schema2, net: WITH_ADAPTER });
   const lockedHtml = textOf(renderToStaticMarkup(React.createElement(live(locked.lib).ContractStatus, { status: await locked.client.readStatus(), net: WITH_ADAPTER })));
-  assert.ok(lockedHtml.includes("Adapter · upgrade authority None: the vault is locked, so the adapter can no longer be upgraded the vault's locked() · ledger 7000001"), lockedHtml);
+  assert.ok(lockedHtml.includes("Upgrade authority None: the vault is locked, so the adapter can no longer be upgraded · ledger 7000001"), lockedHtml);
   assert.ok(!lockedHtml.includes("Audit underway") && lockedHtml.includes("Notice to depositors"));
   const open = chain({ ...schema1, views: { ...schema1.views, "adapter.vault": { value: TESTNET.vault, ledger: 6176613 }, "adapter.parent": { value: PARENT, ledger: 6176613 } },
     code: { ...schema1.code, adapter: { hash: ADAPTER_HASH, ledger: 6176613 } }, net: WITH_ADAPTER });
   const openHtml = textOf(renderToStaticMarkup(React.createElement(live(open.lib).ContractStatus, { status: await open.client.readStatus(), net: WITH_ADAPTER })));
-  assert.ok(openHtml.includes("Adapter · upgrade authority The vault's upgrade authority, until the vault is locked the vault's locked() · ledger 6176613"), openHtml);
+  assert.ok(openHtml.includes("Upgrade authority The vault's upgrade authority, until the vault is locked Read with"), openHtml);
   assert.ok(openHtml.includes("⚠ Audit underway"));
   // Testnet holds the stand-in tRESERVE, not USTRY: the sentence is not shown there.
   assert.ok(!openHtml.includes("USTRY's issuer"));

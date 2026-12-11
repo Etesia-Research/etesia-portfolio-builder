@@ -1177,6 +1177,11 @@ button.coin-card:focus-visible { outline: 2px solid var(--accent); outline-offse
 .vault-metrics dd.data-note { margin-top: 4px; }
 .vault-metrics [data-status="stale"], .vault-metrics [data-status="missing"], .vault-metrics [data-status="error"] { color: var(--warn); }
 .vault-metrics a { color: inherit; }
+.vault-metrics .audit-warning, .vault-metrics > p { margin: 0 0 10px; }
+.holdings-table { width: 100%; border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.holdings-table th, .holdings-table td { padding: 3px 10px 3px 0; text-align: right; font-weight: 400; }
+.holdings-table th:first-child { text-align: left; }
+.holdings-table thead th { font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); border-bottom: 1px solid var(--rule); }
 .vault-state { font-family: 'Instrument Serif', serif; font-size: 32px; line-height: 1.1; margin: 16px 0 0; color: var(--accent); }
 .vault-strategy { font-family: 'Instrument Serif', serif; font-size: 20px; line-height: 1.35; max-width: 60ch; margin: 16px 0 12px; }
 .masthead a, #root .factsheet-text-link { color: inherit; }

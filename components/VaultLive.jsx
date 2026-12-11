@@ -14,12 +14,31 @@ function Age({ at }) {
   return at == null ? null : ` · read ${Math.max(0, Math.round((now - at) / 1000))} s ago`;
 }
 
-function Line({ label, read, show, source, at }) {
-  const value = !read ? 'Reading the chain…' : read.ok ? show(read.value) : read.reason;
-  // A figure from several reads (the health factor) names the span of their ledgers.
-  const first = read?.ok ? read.value?.firstLedger : null;
-  const note = read?.ok ? `${source} · ${first != null && first !== read.ledger ? `ledgers ${first}–${read.ledger}` : `ledger ${read.ledger}`}` : source;
-  return <div className="execution-quote" data-metric={label}><strong>{label}</strong><span>{value}</span><span className="data-note">{note}{read?.ok && <Age at={at} />}</span></div>;
+// The ledger most of a panel's reads were made at, named once in its heading; a read at
+// another ledger, or a figure from several (the health factor), names its own.
+function commonLedger(reads) {
+  const counts = new Map();
+  for (const read of reads) if (read?.ok) counts.set(read.ledger, (counts.get(read.ledger) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
+}
+function ledgerNote(read, common) {
+  if (!read?.ok) return '';
+  const first = read.value?.firstLedger;
+  if (first != null && first !== read.ledger) return ` · ledgers ${first}–${read.ledger}`;
+  return read.ledger !== common ? ` · ledger ${read.ledger}` : '';
+}
+const shown = (read, show) => !read ? 'Reading the chain…' : read.ok ? show(read.value) : read.reason;
+
+// One figure: its label, its value or why it is not available, and its source.
+function Tile({ label, read, show, source, common, wide }) {
+  return <div data-metric={label} style={wide ? { gridColumn: '1 / -1' } : undefined}>
+    <dt>{label}</dt><dd>{shown(read, show)}</dd><dd className="data-note">{source}{ledgerNote(read, common)}</dd>
+  </div>;
+}
+
+// The panel's heading: what is read, the common ledger and the read's age, the refresh interval.
+function Heading({ title, net, what, common, readAt }) {
+  return <h4>{title} · {net.label} {what}{common != null ? <> · ledger {common}{readAt != null && <Age at={readAt} />}</> : ''} · every {METRICS_REFRESH_SECONDS} s</h4>;
 }
 
 export function AuditWarning() {
@@ -31,53 +50,68 @@ export function AuditWarning() {
 export function LiveMetrics({ metrics, net, assetSymbol, readAt }) {
   const m = metrics ?? {};
   const decimalsOf = (asset) => Object.values(net.assets).find((a) => a.address === asset)?.decimals ?? 7;
-  const amount = (asset, units) => `${fromUnits(units, decimalsOf(asset))} ${assetSymbol(asset)}`;
-  const usdc = (units) => `${fromUnits(units, net.usdc.decimals)} USDC`;
-  return <section className="execution-routes" aria-label={`Live vault metrics, ${net.label}`}>
-    <h4>Live metrics · read from the {net.label} contracts every {METRICS_REFRESH_SECONDS} seconds</h4>
-    <div className="execution-quote-list">
-      <Line at={readAt} label="NAV" read={m.nav} show={usdc} source="total_assets()" />
-      <Line at={readAt} label="Share price" read={m.pps} show={(v) => `${fromUnits(v, PPS_DECIMALS)} USDC`} source="convert_to_assets(one share), after pending fees" />
-      <Line at={readAt} label="Share supply" read={m.supply} show={(v) => `${fromUnits(v, SHARE_DECIMALS)} shares`} source="total_supply()" />
-      <Line at={readAt} label="Holdings" read={m.holdings} source="holdings(): spot · Blend supply · collateral · debt"
-        show={(list) => list.map((h) => `${assetSymbol(h.asset)} ${fromUnits(h.spot, decimalsOf(h.asset))} · ${fromUnits(h.supply, decimalsOf(h.asset))} · ${fromUnits(h.collateral, decimalsOf(h.asset))} · ${fromUnits(h.debt, decimalsOf(h.asset))}`).join(' | ')} />
-      <Line at={readAt} label="Collateral" read={m.collateral} show={usdc} source="USDC collateral in the Blend pool, holdings()" />
-      <Line at={readAt} label="Debt" read={m.debts} show={(list) => list.length ? list.map((d) => amount(d.asset, d.amount)).join(' · ') : 'None'} source="debt in the Blend pool, holdings()" />
-      <Line at={readAt} label="Short size" read={m.short} source="XLM debt, holdings(); valued at the pricing contract's mark"
-        show={(s) => s.amount === BigInt(0) ? 'No short open' : `${fromUnits(s.amount, net.assets.XLM?.decimals ?? 7)} XLM${s.value != null ? ` ≈ ${usdc(s.value)} (mark at ledger ${s.markLedger})` : s.valueReason ? ` · USDC value ${s.valueReason}` : ''}`} />
-      <Line at={readAt} label="Health factor" read={m.health} source="effective collateral ÷ effective debt on the Blend pool's oracle"
-        show={(h) => h === 'no-debt' ? 'No debt open' : h.debt <= BigInt(0) ? 'Not available: no debt to divide by'
-          : `${(Number(h.collateral * BigInt(10000) / h.debt) / 10000).toFixed(4)} · floor ${(h.floorBps / 10000).toFixed(4)}`} />
-    </div>
+  const units = (asset, value) => fromUnits(value, decimalsOf(asset));
+  const amount = (asset, value) => `${units(asset, value)} ${assetSymbol(asset)}`;
+  const usdc = (value) => `${fromUnits(value, net.usdc.decimals)} USDC`;
+  const common = commonLedger([m.nav, m.pps, m.supply, m.holdings, m.collateral, m.debts, m.short, m.health]);
+  const tile = (props) => <Tile common={common} {...props} />;
+  return <section className="vault-metrics" aria-label={`Live vault metrics, ${net.label}`}>
+    <Heading title="Live metrics" net={net} what="contracts" common={common} readAt={readAt} />
+    <dl>
+      {tile({ label: "NAV", read: m.nav, show: usdc, source: "total_assets()" })}
+      {tile({ label: "Share price", read: m.pps, show: (v) => `${fromUnits(v, PPS_DECIMALS)} USDC`, source: "convert_to_assets(one share), after pending fees" })}
+      {tile({ label: "Share supply", read: m.supply, show: (v) => `${fromUnits(v, SHARE_DECIMALS)} shares`, source: "total_supply()" })}
+      {tile({ label: "Collateral", read: m.collateral, show: usdc, source: "USDC collateral in the Blend pool, holdings()" })}
+      {tile({ label: "Debt", read: m.debts, show: (list) => list.length ? list.map((d) => amount(d.asset, d.amount)).join(' · ') : 'None', source: "debt in the Blend pool, holdings()" })}
+      {tile({ label: "Short size", read: m.short, source: "XLM debt, holdings(); valued at the pricing contract's mark",
+        show: (s) => s.amount === BigInt(0) ? 'No short open' : `${fromUnits(s.amount, net.assets.XLM?.decimals ?? 7)} XLM${s.value != null ? ` ≈ ${usdc(s.value)} (mark at ledger ${s.markLedger})` : s.valueReason ? ` · USDC value ${s.valueReason}` : ''}` })}
+      {tile({ label: "Health factor", read: m.health, source: "effective collateral ÷ effective debt on the Blend pool's oracle",
+        show: (h) => h === 'no-debt' ? 'No debt open' : h.debt <= BigInt(0) ? 'Not available: no debt to divide by'
+          : `${(Number(h.collateral * BigInt(10000) / h.debt) / 10000).toFixed(4)} · floor ${(h.floorBps / 10000).toFixed(4)}` })}
+      {tile({ label: "Holdings", read: m.holdings, source: "holdings()", wide: true,
+        show: (list) => <table className="holdings-table"><thead><tr><th scope="col">Asset</th><th scope="col">Spot</th><th scope="col">Blend supply</th><th scope="col">Collateral</th><th scope="col">Debt</th></tr></thead>
+          <tbody>{list.map((h) => <tr key={h.asset}><th scope="row">{assetSymbol(h.asset)}</th><td>{units(h.asset, h.spot)}</td><td>{units(h.asset, h.supply)}</td><td>{units(h.asset, h.collateral)}</td><td>{units(h.asset, h.debt)}</td></tr>)}</tbody></table> })}
+    </dl>
   </section>;
 }
 
+// One contract: its address with its explorer link, then its lines; a read that failed gives its reason.
+// A card read at another ledger than the heading's names it once.
+function ContractCard({ title, id, net, ledger, common, children }) {
+  return <div data-status-row={title}><dt>{title}</dt>{id && <dd>{contractLink(id, net)}</dd>}{children}
+    {ledger != null && ledger !== common && <dd className="data-note">Ledger {ledger}</dd>}</div>;
+}
+
 export function ContractStatus({ status, net }) {
-  const show = (read, f = (v) => String(v)) => !status ? 'Reading the chain…' : read.ok ? f(read.value) : read.reason;
-  const code = (read) => show(read, (c) => c.kind === 'wasm' ? `WASM ${c.hash}` : c.kind === 'stellar-asset' ? 'Stellar asset contract, no WASM' : 'External reference, not a WASM hash');
-  const at = (read) => read?.ok ? ` · ledger ${read.ledger}` : '';
-  const row = (label, value, note) => <div className="execution-quote" data-status-row={label}><strong>{label}</strong><span style={{ overflowWrap: 'anywhere' }}>{value}</span>{note && <span className="data-note">{note}</span>}</div>;
   const s = status ?? {};
-  return <section className="execution-routes" aria-label={`Contract status, ${net.label}`}>
-    <h4>Contract status · read from the {net.label} chain every {METRICS_REFRESH_SECONDS} seconds</h4>
+  const reads = [s.vault, s.pricing, s.adapter].flatMap((c) => c ? Object.values(c).filter((r) => typeof r === 'object') : []);
+  const common = commonLedger(reads);
+  // A line read at another ledger than its card's names its own.
+  const card = (...cardReads) => { const ledger = commonLedger(cardReads); return {
+    ledger, show: (read, f = (v) => String(v)) => (status ? shown(read, f) : 'Reading the chain…') + ledgerNote(read, ledger) }; };
+  const codeOf = (c) => c.kind === 'wasm' ? `WASM ${c.hash}` : c.kind === 'stellar-asset' ? 'Stellar asset contract, no WASM' : 'External reference, not a WASM hash';
+  const contract = (title, id, c) => { const { ledger, show } = card(c?.locked, c?.schema, c?.code, c?.authority);
+    return <ContractCard title={title} id={id} net={net} ledger={ledger} common={common}>
+      <dd>{show(c?.locked, (l) => l ? 'Locked' : 'Upgradable')} · schema {show(c?.schema)}</dd>
+      <dd className="data-note">Code {show(c?.code, codeOf)}</dd>
+      <dd className="data-note">Upgrade authority {show(c?.authority)}</dd>
+    </ContractCard>; };
+  const adapter = card(s.adapter?.parent, s.adapter?.code, s.adapter?.vault);
+  return <section className="vault-metrics" aria-label={`Contract status, ${net.label}`}>
+    <Heading title="Contract status" net={net} what="chain" common={common} />
     {/* The warning beside the addresses, whether or not a wallet is connected (DT-17). */}
     {auditWarningShown(status) && <AuditWarning />}
     <p className="data-note"><a href={DEPOSITOR_NOTICE.url} target="_blank" rel="noreferrer">{DEPOSITOR_NOTICE.title}</a>{net.assets.USTRY ? ` · ${DEPOSITOR_NOTICE.reserve}` : ''}</p>
-    <div className="execution-quote-list">
-      {row('Vault', contractLink(net.vault, net), `installed code ${status ? code(s.vault.code) : '…'}${at(s.vault?.code)}`)}
-      {row('Vault · upgradable or locked', show(s.vault?.locked, (l) => l ? 'Locked' : 'Upgradable'), `locked()${at(s.vault?.locked)}`)}
-      {row('Vault · upgrade authority', show(s.vault?.authority), `authority()${at(s.vault?.authority)}`)}
-      {row('Vault · schema version', show(s.vault?.schema), `schema_version()${at(s.vault?.schema)}`)}
-      {row('Pricing contract', contractLink(net.pricing, net), `installed code ${status ? code(s.pricing.code) : '…'}${at(s.pricing?.code)}`)}
-      {row('Pricing · upgradable or locked', show(s.pricing?.locked, (l) => l ? 'Locked' : 'Upgradable'), `locked()${at(s.pricing?.locked)}`)}
-      {row('Pricing · upgrade authority', show(s.pricing?.authority), `authority()${at(s.pricing?.authority)}`)}
-      {row('Pricing · schema version', show(s.pricing?.schema), `schema_version()${at(s.pricing?.schema)}`)}
-      {net.adapter ? <>
-        {row('DeFindex adapter', contractLink(net.adapter, net), `installed code ${status ? code(s.adapter.code) : '…'}${at(s.adapter?.code)}`)}
-        {row('Adapter · vault', show(s.adapter?.vault), `vault()${at(s.adapter?.vault)}`)}
-        {row('Adapter · DeFindex vault', show(s.adapter?.parent), `parent()${at(s.adapter?.parent)}`)}
-        {row('Adapter · upgrade authority', show(s.vault?.locked, (l) => l ? 'None: the vault is locked, so the adapter can no longer be upgraded' : "The vault's upgrade authority, until the vault is locked"), `the vault's locked()${at(s.vault?.locked)}`)}
-      </> : row('DeFindex adapter', `No adapter on ${net.label}`, null)}
-    </div>
+    <dl>
+      {contract('Vault', net.vault, s.vault)}
+      {contract('Pricing contract', net.pricing, s.pricing)}
+      {net.adapter ? <ContractCard title="DeFindex adapter" id={net.adapter} net={net} ledger={adapter.ledger} common={common}>
+        <dd>DeFindex vault {adapter.show(s.adapter?.parent)}</dd>
+        <dd className="data-note">Code {adapter.show(s.adapter?.code, codeOf)}</dd>
+        <dd className="data-note">Vault {adapter.show(s.adapter?.vault)}</dd>
+        <dd className="data-note">Upgrade authority {adapter.show(s.vault?.locked, (l) => l ? 'None: the vault is locked, so the adapter can no longer be upgraded' : "The vault's upgrade authority, until the vault is locked")}</dd>
+      </ContractCard> : <ContractCard title="DeFindex adapter"><dd>No adapter on {net.label}</dd></ContractCard>}
+    </dl>
+    <p className="data-note">Read with locked(), schema_version(), authority() and each contract's instance on chain; the adapter's vault() and parent().</p>
   </section>;
 }
