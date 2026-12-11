@@ -207,6 +207,7 @@ export function PnlPanel({ indexed, client, pool }) {
   const money = (value) => `${num(value)} USDC`;
   return <>
     <h4 style={{ marginTop: 24 }}>PnL · specification 13, over the indexed history window</h4>
+    <p role="status" className="data-note" style={statusColor(indexed.history)}>{freshness(indexed.history)}</p>
     {shown(() => { const pnl = vaultPnl(indexed, { vault: net.vault, usdc: net.usdc.contract, xlm: xlm?.address ?? '', usdcDecimals: net.usdc.decimals, xlmDecimals: xlm?.decimals ?? 7, pool });
       return <div className="execution-quote-list">
       <Row label="PnL per share" value={show(pnl.perShare, money)} />
@@ -334,7 +335,7 @@ export default function VaultDesk({ slug, network }) {
   const liveRead = useRef(0);
   const refreshLive = useCallback(() => {
     const id = ++liveRead.current;
-    return Promise.all([readMetrics(), readStatus()]).then(([metrics, status]) => { if (id === liveRead.current) setLive({ metrics, status }); });
+    return Promise.all([readMetrics(), readStatus()]).then(([metrics, status]) => { if (id === liveRead.current) setLive({ metrics, status, readAt: Date.now() }); });
   }, [readMetrics, readStatus]);
   useEffect(() => {
     refreshLive();
@@ -416,7 +417,7 @@ export default function VaultDesk({ slug, network }) {
 
     <div className="section-bar"><span className="num-mark">01</span><h2>Vault — strategy, live metrics and contract status</h2><span className="meta">Contract reads · indexer</span></div>
     <section className="execution-routes"><p className="vault-strategy">{vault.longShort}</p></section>
-    <LiveMetrics metrics={live.metrics} net={net} assetSymbol={assetSymbol} />
+    <LiveMetrics metrics={live.metrics} net={net} assetSymbol={assetSymbol} readAt={live.readAt} />
     <ContractStatus status={live.status} net={net} />
     <Contained data={indexed}><VaultMetrics indexed={indexed} client={client} /></Contained>
     <button className="btn ghost" onClick={refreshIndexed}>Refresh indexed data</button>

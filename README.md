@@ -67,6 +67,8 @@ Requires Node 22.12 or later and pnpm. Copy `.env.example` to `.env.local` and f
 | `ETESIA_API_URL` | Base URL of the Etesia quant service |
 | `ETESIA_API_KEY` | Every quant service call except the testnet liquidity top-up |
 | `ETESIA_LIQUIDITY_API_KEY` | The quant service's testnet liquidity top-up |
+| `ETESIA_MAINNET_API_URL` | Base URL of the mainnet quant service: the mainnet vault's indexed views and withdraw reports |
+| `ETESIA_MAINNET_API_KEY` | Every call to the mainnet quant service |
 | `SOROSWAP_API_KEY` | Testnet swap quotes and builds from the Soroswap API |
 
 ```sh

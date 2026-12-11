@@ -16,7 +16,7 @@ function load(file, imports = {}, globals = {}) {
   return module.exports;
 }
 const manifestPath = path.join(root, "data/testnet-manifest.json");
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(manifestPath) });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(manifestPath), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const { TESTNET } = network;
 const OWNER = sdk.Keypair.random().publicKey();
 const i128 = (value) => sdk.nativeToScVal(BigInt(value), { type: "i128" });

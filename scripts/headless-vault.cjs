@@ -35,7 +35,7 @@ async function main() {
   const yes = process.argv.includes("--yes");
   if (!identity || !["status", "trustline", "deposit", "withdraw", "report"].includes(mode) || (["deposit", "withdraw", "report"].includes(mode) && !amount))
     throw new Error("usage: headless-vault.cjs <identity> status|trustline|deposit <USDC>|withdraw <USDC>|report <USDC> [--yes]");
-  const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")) });
+  const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
   const net = network.TESTNET;
   if (net.passphrase !== sdk.Networks.TESTNET) throw new Error("Refuse: testnet only");
   const owner = cli("keys", "public-key", identity);

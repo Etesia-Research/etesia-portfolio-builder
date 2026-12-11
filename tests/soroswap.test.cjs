@@ -18,7 +18,7 @@ function load(file, imports = {}, globals = {}) {
   return module.exports;
 }
 const testnetManifest = require("../data/testnet-manifest.json");
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const { MAINNET, TESTNET, OWN_MAINNET } = network;
 // The registry as deployed: testnet only.
 const registry = load("lib/vaults.ts", { "@/lib/network": network });

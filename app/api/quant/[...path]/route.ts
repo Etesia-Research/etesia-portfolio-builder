@@ -9,7 +9,9 @@ const POST_PATH = /^(correlations|basket\/analytics|builder\/(?:targets|simulati
 const REPORT_PATH = /^vault\/backtests\/([a-f0-9]{20})\/files\/(pdf|xlsx)$/;
 // D5-05 indexed vault metrics; their query string (kind, limit) is forwarded.
 // D9-05 order and fill history (handoff-13, section 3.1), with its limit.
-const VAULT_PATH = /^vaults\/flagship\/(summary|history|allocations|performance|events|orders|fills|positions\/[GC][A-Z2-7]{55})$/;
+// A "mainnet/" prefix sends a vault path to the mainnet quant service (ETESIA_MAINNET_API_URL
+// and ETESIA_MAINNET_API_KEY; A173: a service of its own), without the prefix.
+const VAULT_PATH = /^(?:mainnet\/)?vaults\/flagship\/(summary|history|allocations|performance|events|orders|fills|positions\/[GC][A-Z2-7]{55})$/;
 // T3-Q30 failed-withdraw reports (doc/t3-sessions/handoff-12/design.md, section 2):
 // POST a report, GET one by its id. Only from the Builder's own pages, with a
 // limit per client, whose key the service gets as X-Etesia-Client for its own
@@ -17,7 +19,7 @@ const VAULT_PATH = /^vaults\/flagship\/(summary|history|allocations|performance|
 // Builder's words, in an error answer as in a report's `detail`; the service's own
 // text never does.
 const reportLimit = limiter(30, 60000);
-const WITHDRAW_REPORT = /^vaults\/flagship\/withdraw-reports(\/[1-9]\d{0,11})?$/;
+const WITHDRAW_REPORT = /^(?:mainnet\/)?vaults\/flagship\/withdraw-reports(\/[1-9]\d{0,11})?$/;
 const REPORT_REFUSALS: Record<string, string> = {
   "not-a-holder": "This account holds no shares of the vault.",
   "above-claim": "The amount is above the value of this account's shares.",
@@ -56,10 +58,11 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   // A98 testnet liquidity top-up: its own bearer key, and the client as lib/guard.ts
   // names it (X-Real-IP, else "shared") for the quant service's per-client limits.
   const liquidity = endpoint === "testnet/liquidity";
-  const configured = process.env.ETESIA_API_URL?.trim();
-  const key = liquidity ? process.env.ETESIA_LIQUIDITY_API_KEY : process.env.ETESIA_API_KEY;
+  const mainnet = (vault || reporting) && endpoint.startsWith("mainnet/");
+  const configured = (mainnet ? process.env.ETESIA_MAINNET_API_URL : process.env.ETESIA_API_URL)?.trim();
+  const key = liquidity ? process.env.ETESIA_LIQUIDITY_API_KEY : mainnet ? process.env.ETESIA_MAINNET_API_KEY : process.env.ETESIA_API_KEY;
   if (!configured || !key) {
-    return NextResponse.json({ error: liquidity ? "Testnet liquidity is not configured" : "Quant API is not configured" }, { status: 503 });
+    return NextResponse.json({ error: liquidity ? "Testnet liquidity is not configured" : mainnet ? "The mainnet quant API is not configured" : "Quant API is not configured" }, { status: 503 });
   }
   const client = liquidity || reporting ? clientOf(request.headers) : undefined;
   let body: string | undefined;
@@ -73,7 +76,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   }
   try {
     const base = new URL(configured.includes("://") ? configured : `https://${configured}`);
-    const response = await fetch(new URL(`/v1/${endpoint}${vault ? request.nextUrl.search : ""}`, base), {
+    const response = await fetch(new URL(`/v1/${mainnet ? endpoint.slice("mainnet/".length) : endpoint}${vault ? request.nextUrl.search : ""}`, base), {
       method: request.method,
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(client ? { "X-Etesia-Client": client } : {}) },
       body,

@@ -3,11 +3,9 @@
 // while the vault is not deployed there. Vault pages live at
 // /<slug>/<network> (app/[vault]/[network]); adding a vault is one entry.
 //
-// Deploying Etesia-TF on mainnet is configuration only: copy its manifest to
-// data/mainnet-manifest.json and set
-//   mainnet: vaultNetwork(mainnetManifest, { ...MAINNET, wallets, rpcUrl, explorerUrl, faucetUrl: null, indexer, soroswap: OWN_MAINNET.soroswap },
-//     { <the manifest's markets>, ...OWN_MAINNET.markets }, OWN_MAINNET.assets)
-// (lib/network.ts). app/api/soroswap/[step]/route.ts serves every network that
+// Deploying Etesia-TF on mainnet is configuration only: copy its deployed manifest
+// over data/mainnet-manifest.json (lib/network.ts MAINNET_VAULT, null while the
+// copy names no vault). app/api/soroswap/[step]/route.ts serves every network that
 // has a deployment in this registry, so its swaps then go through the Soroswap API.
 // vaultNetwork() rejects a manifest whose passphrase is not mainnet's.
 //
@@ -16,7 +14,7 @@
 // the test short is closed (plan D9-13); turning them on is the release that
 // also brings the card and the factsheet to the launch list (D9-10).
 
-import { TESTNET, type VaultNetworkConfig } from "@/lib/network";
+import { MAINNET_VAULT, TESTNET, type VaultNetworkConfig } from "@/lib/network";
 
 export const NETWORKS = ["mainnet", "testnet"] as const;
 export type Network = (typeof NETWORKS)[number];
@@ -43,7 +41,7 @@ export const VAULTS: Vault[] = [
     // Wording approved by the user in piece 15 ("Full copy (Recommended)").
     launchStrategy: "A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool. Capital outside the trend positions is held in USTRY reserves and USDC and XLM buffers.",
     longShort: "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. A withdrawal is paid only from the vault's USDC on hand and the USDC collateral it can release, up to the maximum shown; while a short is open, its debt bound can lower that maximum. For more, ask the keeper to free USDC, then withdraw again.",
-    networks: { mainnet: null, testnet: TESTNET },
+    networks: { mainnet: MAINNET_VAULT, testnet: TESTNET },
     deposits: { mainnet: false, testnet: true },
   },
 ];

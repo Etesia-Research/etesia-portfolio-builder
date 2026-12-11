@@ -19,7 +19,7 @@ function load(file, imports = {}, globals = {}) {
   new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? (name === "@/lib/guard" ? load("lib/guard.ts") : require(name)), module, module.exports, ...Object.values(globals));
   return module.exports;
 }
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")) });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const { TESTNET } = network;
 const OWNER = sdk.Keypair.random().publicKey();
 const [USDC, XLM, RESERVE] = [TESTNET.usdc.contract, TESTNET.assets.XLM.address, TESTNET.assets.tRESERVE.address];

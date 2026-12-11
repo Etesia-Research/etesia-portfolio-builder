@@ -5,7 +5,7 @@ const test = require("node:test");
 const ts = require("typescript");
 const { renderToStaticMarkup } = require("react-dom/server");
 
-const network = loadTs("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(__dirname, "../data/testnet-manifest.json")) });
+const network = loadTs("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(__dirname, "../data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const vaults = loadTs("lib/vaults.ts", { "@/lib/network": network });
 function loadTs(file, imports) {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
@@ -25,7 +25,7 @@ function pageWith(weights, report, registry = vaults) {
       const data = String(url).endsWith("/weights") ? weights : report;
       return data ? Response.json(data) : new Response("private upstream error", { status: 503 });
     });
-  return module.exports.default;
+  return Object.assign(module.exports.default, { metadata: module.exports.metadata });
 }
 
 const snapshot = {
@@ -78,6 +78,12 @@ test("the release that opens mainnet deposits brings the factsheet universe to t
   assert.match(after, /Two selected assets\./);
   assert.doesNotMatch(after, /ETH|BTC|Ethereum|Bitcoin/);
   for (const sleeve of ["XLM · trend", "AQUA · trend", "USTRY · reserve", "USDC · settlement buffer", "XLM · network fee buffer"]) assert.ok(after.includes(sleeve), sleeve);
+  // A211: the two long-only sentences are replaced at the same release.
+  assert.ok(before.includes("without taking short positions") && !after.includes("without taking short positions"));
+  assert.ok(after.includes("AQUA is held long only; XLM can also be held short, borrowed from one Blend pool."));
+  const description = (open) => { const page = pageWith(snapshot, report, launch(open)); return page.metadata.description; };
+  assert.match(description(false), /long-only trend strategy/);
+  assert.equal(description(true), "Explore the Etesia-TF trend strategy, long only in AQUA and long or short in XLM, its selected universe, risk-parity allocation and historical research reports.");
   // As deployed, mainnet deposits are off: the factsheet keeps its current universe.
   assert.deepEqual(universe(renderToStaticMarkup(await pageWith(snapshot, report)())), ["XLM", "AQUA", "ETH", "BTC"]);
 });

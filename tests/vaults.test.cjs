@@ -19,7 +19,7 @@ function load(file, imports = {}, globals = {}) {
   return module.exports;
 }
 const testnetManifest = JSON.parse(fs.readFileSync(path.join(root, "data/testnet-manifest.json"), "utf8"));
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const { MAINNET, TESTNET } = network;
 const vaults = load("lib/vaults.ts", { "@/lib/network": network });
 // A mainnet deployment of the same manifest shape, as config would add it later.
@@ -240,4 +240,45 @@ test("the card's sentence is the current strategy until mainnet deposits open, t
   const html = await render({ vault: "stellar_tf_vault", network: "mainnet" }, launched);
   assert.ok(html.includes("A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool. Capital outside the trend positions is held in USTRY reserves and USDC and XLM buffers."));
   assert.ok(!html.includes("ETH") && !html.includes("long-only"));
+});
+
+// Brief 20b: the mainnet entry comes from data/mainnet-manifest.json alone; deploying replaces that file.
+const draftManifest = JSON.parse(fs.readFileSync(path.join(root, "data/mainnet-manifest.json"), "utf8"));
+const deployedFixture = { ...draftManifest, network_epoch: "mainnet-fixture", provider: { ...draftManifest.provider, id: sdk.StrKey.encodeContract(Buffer.alloc(32, 5)) },
+  vaults: { flagship: { id: sdk.StrKey.encodeContract(Buffer.alloc(32, 7)), usdc: draftManifest.assets.find(a => a.symbol === "USDC").address } } };
+
+test("the mainnet manifest copy is a byte copy of a manifest of the vault's deploy/mainnet, and while it names no vault mainnet is not deployed", () => {
+  const bytes = fs.readFileSync(path.join(root, "data/mainnet-manifest.json"));
+  for (const dir of [path.join(root, "../etesia-vault"), path.join(root, "../../etesia-vault")].map(d => path.join(d, "deploy/mainnet")).filter(fs.existsSync))
+    assert.ok(fs.readdirSync(dir).some(f => f.endsWith(".json") && bytes.equals(fs.readFileSync(path.join(dir, f)))), `data/mainnet-manifest.json equals no file of ${dir}`);
+  assert.equal(draftManifest.passphrase, sdk.Networks.PUBLIC);
+  assert.equal(network.MAINNET_VAULT, null);
+  assert.equal(network.mainnetDeployment(draftManifest), null);
+});
+
+test("a deployed mainnet manifest in that file opens the mainnet page, with mainnet endpoints, the launch list's markets and no code change", async () => {
+  const net = network.mainnetDeployment(deployedFixture);
+  assert.deepEqual([net.passphrase, net.vault, net.pricing, net.epoch], [sdk.Networks.PUBLIC, deployedFixture.vaults.flagship.id, deployedFixture.provider.id, "mainnet-fixture"]);
+  assert.deepEqual([net.rpcUrl, net.explorerUrl, net.faucetUrl, net.indexer], ["https://mainnet.sorobanrpc.com", "https://stellar.expert/explorer/public", null, "mainnet/vaults/flagship"]);
+  assert.deepEqual(net.wallets, ["Freighter", "Albedo", "xBull", "HOT Wallet"]);
+  assert.deepEqual(net.markets, { xlm: "XLM", aqua: "AQUA", ustry: "USTRY", eth: "ETH", btc: "BTC", shx: "SHX", eurc: "EURC" });
+  assert.equal(net.soroswap, network.OWN_MAINNET.soroswap);
+  // The same module with the deployed file in place of the draft: the registry's mainnet entry, and the desk.
+  const deployed = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": deployedFixture });
+  const registry = load("lib/vaults.ts", { "@/lib/network": deployed });
+  assert.equal(registry.VAULTS[0].networks.mainnet.vault, deployedFixture.vaults.flagship.id);
+  assert.deepEqual(registry.VAULTS[0].deposits, { mainnet: false, testnet: true });
+  assert.ok((await render({ vault: "stellar_tf_vault", network: "mainnet" }, registry)).includes('<vault-desk data-network="mainnet"'));
+});
+
+test("S6: a mainnet manifest whose aggregator is not Soroswap's Aggregator v3 is refused", () => {
+  assert.throws(() => network.mainnetDeployment({ ...deployedFixture, aggregator: sdk.StrKey.encodeContract(Buffer.alloc(32, 3)) }), /is not Soroswap's Aggregator v3 CARVQXFP/);
+});
+
+test("the vault page shows the audit warning and the depositor notice beside the contract status with no wallet connected", () => {
+  const out = desk(vaults).html("testnet");
+  const status = out.split("<h4>Contract status")[1].split("Wallet — connect")[0];
+  assert.ok(status.includes("⚠ Audit underway"), status);
+  assert.ok(status.includes('<a href="https://github.com/Etesia-Research/stellar_vault/blob/master/docs/depositor-notice.md" target="_blank" rel="noreferrer">Notice to depositors</a>'));
+  assert.ok(out.indexOf("Audit underway") < out.indexOf("Connect wallet"));
 });

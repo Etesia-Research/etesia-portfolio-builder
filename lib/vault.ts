@@ -255,6 +255,10 @@ export type WithdrawReport = { status: "available" | "accepted" | "open" | "acti
 // its pricing contract both read locked (revision-specification.md 7.3: the
 // vault's lock does not cover the pricing contract). Wording approved by the user.
 export const AUDIT_WARNING = { title: "Audit underway", text: "The external audit of the Etesia vault contracts is not complete yet. Until it is complete and the contracts are locked, Etesia can upgrade them." };
+// The depositor notice of D7-27 (etesia-vault docs/depositor-notice.md), linked from the
+// vault page, and its sentence on the reserve asset (A162), shown where the vault holds USTRY.
+export const DEPOSITOR_NOTICE = { title: "Notice to depositors", url: "https://github.com/Etesia-Research/stellar_vault/blob/master/docs/depositor-notice.md",
+  reserve: "The vault holds USTRY. USTRY's issuer can freeze and claw back the vault's USTRY balance." };
 export const auditWarningShown = (status?: { vault: { locked: Read<boolean> }; pricing: { locked: Read<boolean> } } | null) =>
   !(status && status.vault.locked.ok && status.vault.locked.value && status.pricing.locked.ok && status.pricing.locked.value);
 

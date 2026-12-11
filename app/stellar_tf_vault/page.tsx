@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import { findVault } from "@/lib/vaults";
 
 export const dynamic = "force-dynamic";
+// The release that opens mainnet deposits brings the factsheet to the vault's
+// launch list (D9-10): its universe below, and its two long-only sentences (A211).
+const launched = findVault("stellar_tf_vault")!.deposits.mainnet;
 export const metadata: Metadata = {
   title: "Etesia-TF — Strategy Factsheet | Portfolio Atelier",
-  description: "Explore the Etesia-TF long-only trend strategy, its selected universe, risk-parity allocation and historical research reports.",
+  description: launched
+    ? "Explore the Etesia-TF trend strategy, long only in AQUA and long or short in XLM, its selected universe, risk-parity allocation and historical research reports."
+    : "Explore the Etesia-TF long-only trend strategy, its selected universe, risk-parity allocation and historical research reports.",
 };
 
 type Weights = {
@@ -40,9 +45,7 @@ async function readQuant<T>(endpoint: string): Promise<T | null> {
   }
 }
 
-// The release that opens mainnet deposits brings the universe to the vault's
-// launch list (D9-10): XLM and AQUA, without ETH and BTC.
-const launched = findVault("stellar_tf_vault")!.deposits.mainnet;
+// The launch list's universe: XLM and AQUA, without ETH and BTC.
 const universe = [
   { id: "xlm", symbol: "XLM", name: "Stellar", logo: "/logos/xlm.svg", color: "#1d1a14" },
   { id: "aqua", symbol: "AQUA", name: "Aquarius", logo: "/logos/aqua.png", color: "#1f8fc0" },
@@ -108,7 +111,7 @@ export default async function VaultFactsheet() {
       <section className="factsheet-section" aria-labelledby="approach-title">
         <div className="factsheet-section-heading"><span className="factsheet-number">01 / THE APPROACH</span><h2 id="approach-title">A disciplined way to participate.</h2></div>
         <div className="factsheet-principles">
-          <article><span>Observe</span><h3>Let price trends lead.</h3><p>The strategy evaluates market trends each day. It can increase long exposure when trends are positive and reduce it when they weaken, without taking short positions.</p></article>
+          <article><span>Observe</span><h3>Let price trends lead.</h3><p>The strategy evaluates market trends each day. {launched ? "It can increase long exposure when trends are positive and reduce it when they weaken. AQUA is held long only; XLM can also be held short, borrowed from one Blend pool." : "It can increase long exposure when trends are positive and reduce it when they weaken, without taking short positions."}</p></article>
           <article><span>Balance</span><h3>Allocate with risk in mind.</h3><p>Risk-parity weights balance the model’s risk contributions across the selected universe. Trend and volatility adjustments then determine the capital assigned to each asset.</p></article>
           <article><span>Adapt</span><h3>Leave room for reserves.</h3><p>Capital outside the trend positions is allocated to reserves and operating buffers. USTRY is the reserve asset; USDC and XLM support settlement and network fees.</p></article>
         </div>

@@ -170,3 +170,21 @@ test("vault downloads preserve binary bytes, bind filenames to a run, and reject
   assert.equal((await proxy.POST(new Request("http://localhost", { method: "POST" }), context(`vault/backtests/${run}/files/pdf`))).status, 404);
   assert.equal(calls, 2);
 });
+
+test("a mainnet vault path goes to the mainnet quant service with its own key, without the prefix; testnet's stays on the first", async () => {
+  const calls = [];
+  const env = { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "testnet-key", ETESIA_MAINNET_API_URL: "https://mainnet-quant.example.test", ETESIA_MAINNET_API_KEY: "mainnet-key" };
+  const proxy = load("app/api/quant/[...path]/route.ts", {}, { process: { env }, fetch: async (url, options) => { calls.push({ url: String(url), options }); return Response.json({ status: "fresh" }); } });
+  const context = path => ({ params: Promise.resolve({ path: path.split("/") }) });
+  assert.equal((await proxy.GET(new (require("next/server").NextRequest)("http://localhost/api/quant/mainnet/vaults/flagship/history?limit=288"), context("mainnet/vaults/flagship/history"))).status, 200);
+  assert.deepEqual([calls[0].url, calls[0].options.headers.Authorization], ["https://mainnet-quant.example.test/v1/vaults/flagship/history?limit=288", "Bearer mainnet-key"]);
+  await proxy.GET(new (require("next/server").NextRequest)("http://localhost/api/quant/vaults/flagship/summary"), context("vaults/flagship/summary"));
+  assert.deepEqual([calls[1].url, calls[1].options.headers.Authorization], ["https://quant.example.test/v1/vaults/flagship/summary", "Bearer testnet-key"]);
+  await proxy.GET(new (require("next/server").NextRequest)("http://localhost/api/quant/mainnet/vaults/flagship/withdraw-reports/7"), context("mainnet/vaults/flagship/withdraw-reports/7"));
+  assert.equal(calls[2].url, "https://mainnet-quant.example.test/v1/vaults/flagship/withdraw-reports/7");
+  // Only vault paths take the prefix; market data is the first service's.
+  assert.equal((await proxy.GET(new (require("next/server").NextRequest)("http://localhost"), context("mainnet/tokens"))).status, 404);
+  const unset = load("app/api/quant/[...path]/route.ts", {}, { process: { env: { ETESIA_API_URL: "quant.example.test", ETESIA_API_KEY: "testnet-key" } }, fetch: async () => { throw new Error("not sent"); } });
+  const answer = await unset.GET(new (require("next/server").NextRequest)("http://localhost"), context("mainnet/vaults/flagship/summary"));
+  assert.deepEqual([answer.status, (await answer.json()).error], [503, "The mainnet quant API is not configured"]);
+});

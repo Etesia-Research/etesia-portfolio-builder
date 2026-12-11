@@ -19,7 +19,7 @@ function load(file, imports = {}, globals = {}, append = "") {
   new Function("require", "module", "exports", ...Object.keys(globals), code)(name => imports[name] ?? require(name), module, module.exports, ...Object.values(globals));
   return module.exports;
 }
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")) });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const { TESTNET } = network;
 const vaults = load("lib/vaults.ts", { "@/lib/network": network });
 const assets = load("lib/assets.ts");

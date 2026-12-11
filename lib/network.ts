@@ -9,6 +9,7 @@
 //   passphrase must match the network it is used on.
 
 import manifest from "@/data/testnet-manifest.json";
+import mainnetManifest from "@/data/mainnet-manifest.json";
 
 export type ManifestAsset = {
   address: string;
@@ -136,7 +137,7 @@ export const TESTNET = vaultNetwork(manifest, {
 // through the Soroswap aggregator, not through the vault. Contract ids and
 // issuers are those of lib/assets.ts ASSET_CONTRACTS.
 // The aggregator address is from soroswap-docs "Aggregator v3" and
-// GET /api/mainnet/aggregator, TO BE CONFIRMED AGAINST THE MAINNET MANIFEST.
+// GET /api/mainnet/aggregator; mainnetDeployment refuses a mainnet manifest that names another.
 // The venue list is the four Soroban venues, without Curve and without the
 // classic DEX (soroswap-docs aggregator/supported-amms, api/sdex). The
 // price-impact limit defaults to 100 bps and the Builder user may raise it for
@@ -151,3 +152,33 @@ export const OWN_MAINNET: { assets: ManifestAsset[]; markets: Record<string, str
   markets: { eth: "ETH", btc: "BTC", shx: "SHX", eurc: "EURC" },
   soroswap: { network: "mainnet", protocols: ["soroswap", "aqua", "sushi", "comet"], slippageBps: 50, aggregator: "CARVQXFP4JF5ELLXUMQ6DALR346YVGBMQOHB4ENA7SSVXAYABXLBDDC4", impactLimitBps: 100, impactLimitMaxBps: 500, referenceUsdc: BigInt(100000000) },
 };
+
+// The vault's mainnet deployment, from data/mainnet-manifest.json: a byte copy of a
+// manifest of etesia-vault/deploy/mainnet/ (tests/vaults.test.cjs checks the copy).
+// Deploying is replacing that file with the deployed manifest; no code changes. While
+// the copy names no flagship vault (the draft of 2026-12-09), there is no deployment
+// and the mainnet vault page says "not deployed".
+// The RPC is public and needs no key, since the browser calls it: mainnet.sorobanrpc.com,
+// which the Stellar docs name for reads without a signup ("RPC providers"). Lobstr is
+// not offered: its module cannot report its network, so the check would block every signature.
+// The indexed views and the withdraw reports go to the mainnet quant service (the
+// "mainnet/" prefix of app/api/quant/[...path]/route.ts).
+export const MAINNET_ENDPOINTS: Endpoints = {
+  ...MAINNET,
+  wallets: MAINNET.wallets.filter((kind) => kind !== "Lobstr Vault"),
+  rpcUrl: "https://mainnet.sorobanrpc.com",
+  explorerUrl: "https://stellar.expert/explorer/public",
+  faucetUrl: null,
+  indexer: "mainnet/vaults/flagship",
+  soroswap: OWN_MAINNET.soroswap,
+};
+// The launch list's markets and the Builder's own; the swaps go to the manifest's
+// aggregator, which must be the Aggregator v3 of OWN_MAINNET (hardening item S6).
+export function mainnetDeployment(source: unknown): VaultNetworkConfig | null {
+  const deployed = source as Manifest & { vaults?: { flagship?: { id?: string } } };
+  if (!deployed.vaults?.flagship?.id) return null;
+  if (deployed.aggregator !== OWN_MAINNET.soroswap.aggregator)
+    throw new Error(`Mainnet manifest aggregator ${deployed.aggregator} is not Soroswap's Aggregator v3 ${OWN_MAINNET.soroswap.aggregator}`);
+  return vaultNetwork(deployed, MAINNET_ENDPOINTS, { xlm: "XLM", aqua: "AQUA", ustry: "USTRY", ...OWN_MAINNET.markets }, OWN_MAINNET.assets);
+}
+export const MAINNET_VAULT = mainnetDeployment(mainnetManifest);

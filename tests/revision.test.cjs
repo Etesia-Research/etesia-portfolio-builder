@@ -21,7 +21,7 @@ function load(file, imports = {}, globals = {}) {
   return module.exports;
 }
 const testnetManifest = JSON.parse(fs.readFileSync(path.join(root, "data/testnet-manifest.json"), "utf8"));
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const { TESTNET, MAINNET } = network;
 const contractId = (n) => sdk.StrKey.encodeContract(Buffer.alloc(32, n));
 const [USDC, XLM] = [TESTNET.usdc.contract, TESTNET.assets.XLM.address];
@@ -824,4 +824,37 @@ test("15b-L2 on the page: a figure not read shows its reason beside the balance,
   assert.ok(page.includes("Share value — convert_to_assets(balance) · Not available: Failed to fetch"), page);
   assert.ok(page.includes("while a short is open · Not available: Failed to fetch") && !page.includes("Max withdraw read as 0: Not available"), page);
   assert.ok(page.includes("Vault liquid USDC — liquid_assets() · Not available: timeout") && page.includes("Deposits — state().paused · Not available: 503"), page);
+});
+
+test("D9-12: each live figure carries its ledger and its age; the PnL its history view's age", () => {
+  const { lib, client } = chain();
+  const m = { nav: { ok: true, value: 25000000000n, ledger: 101 }, supply: { ok: false, reason: "Not available: no total_supply() view" } };
+  const html = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: m, net: TESTNET, assetSymbol: client.assetSymbol, readAt: Date.now() - 30000 })));
+  assert.match(html, /NAV 2500 USDC total_assets\(\) · ledger 101 · read (29|30|31) s ago/);
+  // A figure not read has no age, only its reason.
+  assert.ok(html.includes("Share supply Not available: no total_supply() view total_supply() Holdings"), html);
+  const { mod } = desk(vaults, TESTNET, { seed: {} });
+  const history = { ...INDEXED.history, as_of: "2026-12-10T10:00:00+00:00", age_seconds: 600 };
+  const pnl = textOf(renderToStaticMarkup(React.createElement(mod.PnlPanel, { indexed: { ...INDEXED, history }, client, pool: POOL })));
+  assert.ok(pnl.includes("PnL · specification 13, over the indexed history window Fresh · indexed as of 2026-12-10T10:00:00+00:00 · 10 min old"), pnl);
+});
+
+test("the adapter's upgrade line follows the vault's lock; the notice's reserve sentence shows where the vault holds USTRY", async () => {
+  const locked = chain({ ...schema2, net: WITH_ADAPTER });
+  const lockedHtml = textOf(renderToStaticMarkup(React.createElement(live(locked.lib).ContractStatus, { status: await locked.client.readStatus(), net: WITH_ADAPTER })));
+  assert.ok(lockedHtml.includes("Adapter · upgrade authority None: the vault is locked, so the adapter can no longer be upgraded the vault's locked() · ledger 7000001"), lockedHtml);
+  assert.ok(!lockedHtml.includes("Audit underway") && lockedHtml.includes("Notice to depositors"));
+  const open = chain({ ...schema1, views: { ...schema1.views, "adapter.vault": { value: TESTNET.vault, ledger: 6176613 }, "adapter.parent": { value: PARENT, ledger: 6176613 } },
+    code: { ...schema1.code, adapter: { hash: ADAPTER_HASH, ledger: 6176613 } }, net: WITH_ADAPTER });
+  const openHtml = textOf(renderToStaticMarkup(React.createElement(live(open.lib).ContractStatus, { status: await open.client.readStatus(), net: WITH_ADAPTER })));
+  assert.ok(openHtml.includes("Adapter · upgrade authority The vault's upgrade authority, until the vault is locked the vault's locked() · ledger 6176613"), openHtml);
+  assert.ok(openHtml.includes("⚠ Audit underway"));
+  // Testnet holds the stand-in tRESERVE, not USTRY: the sentence is not shown there.
+  assert.ok(!openHtml.includes("USTRY's issuer"));
+  const withUstry = { ...WITH_ADAPTER, assets: { ...WITH_ADAPTER.assets, USTRY: { address: "C", symbol: "USTRY", kind: "Reserve", decimals: 7 } } };
+  const ustryHtml = textOf(renderToStaticMarkup(React.createElement(live(open.lib).ContractStatus, { status: null, net: withUstry })));
+  assert.ok(ustryHtml.includes("Notice to depositors · The vault holds USTRY. USTRY's issuer can freeze and claw back the vault's USTRY balance."), ustryHtml);
+  // The sentence is the notice's own (etesia-vault docs/depositor-notice.md), when the vault repository sits beside the Builder.
+  const notice = [path.join(root, "../etesia-vault"), path.join(root, "../../etesia-vault")].map(dir => path.join(dir, "docs/depositor-notice.md")).find(fs.existsSync);
+  if (notice) assert.ok(fs.readFileSync(notice, "utf8").includes(open.lib.DEPOSITOR_NOTICE.reserve));
 });

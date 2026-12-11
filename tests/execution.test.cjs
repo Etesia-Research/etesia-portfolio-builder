@@ -13,7 +13,7 @@ function load(file, imports = {}, globals = {}) {
   return module.exports;
 }
 const assets = load("lib/assets.ts");
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require("../data/testnet-manifest.json") });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": require("../data/testnet-manifest.json"), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
 const vaults = load("lib/vaults.ts", { "@/lib/network": network });
 const positionsOf = (fractions) => Object.fromEntries(Object.entries(fractions).map(([id, allocation_fraction]) => [id, { allocation_fraction }]));
 // An allocation with its sources: symbol -> [percent, quantity, value, minOut (default value), maxWithdraw].
