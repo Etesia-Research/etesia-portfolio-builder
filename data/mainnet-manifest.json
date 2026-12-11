@@ -201,7 +201,7 @@
       "max_price_age": 600,
       "max_slippage_bps": 100,
       "max_leg_bps": 1000,
-      "max_turnover_bps": 3000,
+      "max_turnover_bps": 10000,
       "max_loss_bps": 50,
       "cooldown": 60,
       "max_debt_bps": 550,
@@ -320,12 +320,13 @@
     "upload_vault": {"transaction": "d078af05974dc2df94388a3969567ec6b5735c107ca4bd3b9c8a15c6b254af81", "ledger": 65944038, "code": "f50af345eb7117b236bc3e0e9efb4bfd80d55b7f584423657e4d3692c1538cd0"},
     "deploy_pricing": {"transaction": "4dfc020fcac42f92326ea86e2e59853522a67ec2ce6fe0e7c9fcc1732f4f8c4a", "ledger": 65944218},
     "deploy_vault": {"transaction": "ffe635f3b2963c9fa5c833b9a26d788c145a1ceba19f8287924de3696387caa5", "ledger": 65944274},
-    "readback": "every field matches, read at ledger 65944275"
+    "readback": "every field matches, read at ledger 65944275",
+    "configure": {"transaction": "945db26745ea89956a9aa24fc976788f0a992db7696b528d3797b0d5360543e0", "ledger": 65945806, "change": "max_turnover_bps 3000 to 10000, every other field unchanged", "readback": "config() equals this manifest, read at ledger 65945806"}
   },
   "read_ledgers": {
     "first": 65942288,
     "last": 65942372,
     "note": "the repeat of the fact sheet reads for this manifest: root repository, doc/t3-sessions/handoff-19/depth/"
   },
-  "limits": "limits-v2 as approved (root repository, doc/d8-09-limits-v2.md): the deployment values equal it, so the configuration call of task D7-30 is not needed"
+  "limits": "limits-v2 as approved (root repository, doc/d8-09-limits-v2.md), with max_turnover_bps raised from 3000 to 10000 by the user's decision: the deployment values equalled limits-v2, and one configuration call (deployment.configure) wrote the change"
 }
