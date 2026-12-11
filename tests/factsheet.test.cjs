@@ -66,7 +66,7 @@ test("blocked and unavailable allocations never become zero holdings, while repo
   assert.match(allocationOnly, /backtest report is temporarily unavailable/);
 });
 
-test("the release that opens mainnet deposits brings the factsheet universe to the launch list: XLM and AQUA, with USTRY, USDC and the XLM buffer", async () => {
+test("the release that opens mainnet deposits brings the factsheet universe to the launch list: XLM and AQUA, with USTRY and USDC; no XLM buffer", async () => {
   const launch = (open) => ({ ...vaults, findVault: (slug) => ({ ...vaults.findVault(slug), deposits: { mainnet: open, testnet: true } }) });
   const universe = (html) => [...html.split('class="factsheet-universe"')[1].split("</table>")[0].matchAll(/<span>(\w+)<small>/g)].map(m => m[1]);
   const before = renderToStaticMarkup(await pageWith(snapshot, report, launch(false))());
@@ -77,7 +77,9 @@ test("the release that opens mainnet deposits brings the factsheet universe to t
   assert.deepEqual(universe(after), ["XLM", "AQUA"]);
   assert.match(after, /Two selected assets\./);
   assert.doesNotMatch(after, /ETH|BTC|Ethereum|Bitcoin/);
-  for (const sleeve of ["XLM · trend", "AQUA · trend", "USTRY · reserve", "USDC · settlement buffer", "XLM · network fee buffer"]) assert.ok(after.includes(sleeve), sleeve);
+  for (const sleeve of ["XLM · trend", "AQUA · trend", "USTRY · reserve", "USDC · settlement buffer"]) assert.ok(after.includes(sleeve), sleeve);
+  // The XLM buffer left the vault's targets (t3-map-v2): no row and no sentence for it, whatever the snapshot holds.
+  for (const html of [before, after]) assert.ok(!html.includes("network fee") && !html.includes("XLM support"), html);
   // A211: the two long-only sentences are replaced at the same release.
   assert.ok(before.includes("without taking short positions") && !after.includes("without taking short positions"));
   assert.ok(after.includes("AQUA is held long only; XLM can also be held short, borrowed from one Blend pool."));

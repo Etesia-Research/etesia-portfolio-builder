@@ -59,7 +59,6 @@ const sleeves = [
   ...universe.map(asset => ({ ...asset, label: `${asset.symbol} · trend` })),
   { id: "ustry", label: "USTRY · reserve", color: "#1f5e4a" },
   { id: "usdc", label: "USDC · settlement buffer", color: "#42799d" },
-  { id: "xlm_buffer", label: "XLM · network fee buffer", color: "#a49a86" },
 ];
 const percent = (value: number | null | undefined) => value == null ? "—" : `${(value * 100).toFixed(2)}%`;
 const date = (value: string) => new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -113,7 +112,7 @@ export default async function VaultFactsheet() {
         <div className="factsheet-principles">
           <article><span>Observe</span><h3>Let price trends lead.</h3><p>The strategy evaluates market trends each day. {launched ? "It can increase long exposure when trends are positive and reduce it when they weaken. AQUA is held long only; XLM can also be held short, borrowed from one Blend pool." : "It can increase long exposure when trends are positive and reduce it when they weaken, without taking short positions."}</p></article>
           <article><span>Balance</span><h3>Allocate with risk in mind.</h3><p>Risk-parity weights balance the model’s risk contributions across the selected universe. Trend and volatility adjustments then determine the capital assigned to each asset.</p></article>
-          <article><span>Adapt</span><h3>Leave room for reserves.</h3><p>Capital outside the trend positions is allocated to reserves and operating buffers. USTRY is the reserve asset; USDC and XLM support settlement and network fees.</p></article>
+          <article><span>Adapt</span><h3>Leave room for reserves.</h3><p>Capital outside the trend positions is allocated to reserves and a settlement buffer. USTRY is the reserve asset; USDC supports settlement.</p></article>
         </div>
       </section>
 
@@ -134,7 +133,7 @@ export default async function VaultFactsheet() {
                 </tr>)}</tbody>
               </table>
             </div>
-            <p className="factsheet-note">Risk-parity weights describe the model’s risk-balancing mix, not percentages of total portfolio capital. Target allocations include trend and risk adjustments. XLM’s trend position is separate from its network fee buffer.</p>
+            <p className="factsheet-note">Risk-parity weights describe the model’s risk-balancing mix, not percentages of total portfolio capital. Target allocations include trend and risk adjustments.</p>
             {!launched && <p className="factsheet-note">ETH and BTC research uses underlying asset price history. These figures are hypothetical targets, not live vault holdings or evidence of executable Stellar instruments.</p>}
           </div>
           <aside className="factsheet-composition" aria-label="Target portfolio composition">
