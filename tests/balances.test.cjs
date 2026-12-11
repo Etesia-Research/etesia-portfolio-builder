@@ -21,7 +21,7 @@ function loadTs(file, imports) {
   new Function("require", "module", "exports", code)((name) => imports[name] ?? require(name), module, module.exports);
   return module.exports;
 }
-const network = loadTs("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
+const network = loadTs("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(root, "data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../tests/fixtures/mainnet-draft.json")) });
 const vaults = loadTs("lib/vaults.ts", { "@/lib/network": network });
 const execution = loadTs("lib/execution.ts", { "@/lib/network": network, "@/lib/vaults": vaults, "@/lib/assets": loadTs("lib/assets.ts", {}), "@/lib/quant": {} });
 const vaultLib = loadTs("lib/vault.ts", { "@/lib/network": network, "@/lib/quant": {}, "@/components/stellar/walletKit": { signTx: async () => { throw new Error("not used"); } } });

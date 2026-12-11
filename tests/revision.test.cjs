@@ -21,7 +21,7 @@ function load(file, imports = {}, globals = {}) {
   return module.exports;
 }
 const testnetManifest = JSON.parse(fs.readFileSync(path.join(root, "data/testnet-manifest.json"), "utf8"));
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../tests/fixtures/mainnet-draft.json")) });
 const { TESTNET, MAINNET } = network;
 const contractId = (n) => sdk.StrKey.encodeContract(Buffer.alloc(32, n));
 const [USDC, XLM] = [TESTNET.usdc.contract, TESTNET.assets.XLM.address];

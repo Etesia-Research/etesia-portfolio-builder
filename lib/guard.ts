@@ -7,14 +7,17 @@ import { NextResponse } from "next/server";
 // Same origin: a browser sends Origin on every POST and on a cross-origin GET.
 // Its host is compared with the host the request was made to, after lower-casing,
 // dropping a trailing dot and the scheme's default port, and splitting a
-// comma-separated list: Railway's edge sends X-Forwarded-Host "for identifying the
-// original host header" (docs.railway.com, Public Networking, "Specs and limits").
+// comma-separated list; X-Forwarded-Host is read before Host.
 //
-// The client: Railway's edge sends X-Real-IP "for identifying client's remote IP"
-// (same page). The docs do not say whether a client-sent X-Real-IP is replaced, nor
-// how X-Forwarded-For is built, so X-Forwarded-For is not read. Without X-Real-IP
-// every caller shares one bucket ("shared"), which is then the whole site's limit.
-// The limit is held per server instance.
+// The client is X-Real-IP. The Builder is served by Vercel with a Cloudflare proxy in
+// front (observed: `server: cloudflare` beside `x-vercel-id`; doc/t3-sessions/handoff-24.md,
+// 4d, in the workspace). Vercel documents x-real-ip as identical to X-Forwarded-For, which
+// it overwrites and which carries no external address behind a proxy (vercel.com/docs/headers/request-headers),
+// so a client cannot choose its key, but the key is most likely the proxy's address: the
+// per-client bound may group unrelated clients, and one client may arrive under several
+// keys (a known limit). X-Forwarded-For is not read. Without X-Real-IP every caller
+// shares one bucket ("shared"), which is then the whole site's limit. The limit is held
+// per server instance.
 
 function hosts(value: string | null, protocol: string): string[] {
   const port = protocol === "https:" ? ":443" : protocol === "http:" ? ":80" : null;

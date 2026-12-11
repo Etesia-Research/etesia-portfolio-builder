@@ -19,7 +19,7 @@ function load(file, imports = {}, globals = {}) {
   return module.exports;
 }
 const testnetManifest = JSON.parse(fs.readFileSync(path.join(root, "data/testnet-manifest.json"), "utf8"));
-const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
+const network = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../tests/fixtures/mainnet-draft.json")) });
 const { MAINNET, TESTNET } = network;
 const vaults = load("lib/vaults.ts", { "@/lib/network": network });
 // A mainnet deployment of the same manifest shape, as config would add it later.
@@ -243,15 +243,21 @@ test("the card's sentence is the current strategy until mainnet deposits open, t
 });
 
 // Brief 20b: the mainnet entry comes from data/mainnet-manifest.json alone; deploying replaces that file.
-const draftManifest = JSON.parse(fs.readFileSync(path.join(root, "data/mainnet-manifest.json"), "utf8"));
+// The other tests load the draft (tests/fixtures/mainnet-draft.json), the state with no mainnet deployment.
+const draftManifest = require(path.join(root, "tests/fixtures/mainnet-draft.json"));
 const deployedFixture = { ...draftManifest, network_epoch: "mainnet-fixture", provider: { ...draftManifest.provider, id: sdk.StrKey.encodeContract(Buffer.alloc(32, 5)) },
   vaults: { flagship: { id: sdk.StrKey.encodeContract(Buffer.alloc(32, 7)), usdc: draftManifest.assets.find(a => a.symbol === "USDC").address } } };
 
-test("the mainnet manifest copy is a byte copy of a manifest of the vault's deploy/mainnet, and while it names no vault mainnet is not deployed", () => {
+test("the mainnet manifest copy is a byte copy of a manifest of the vault's deploy/mainnet, and the registry's mainnet entry is the vault it names, or none", () => {
   const bytes = fs.readFileSync(path.join(root, "data/mainnet-manifest.json"));
   for (const dir of [path.join(root, "../etesia-vault"), path.join(root, "../../etesia-vault")].map(d => path.join(d, "deploy/mainnet")).filter(fs.existsSync))
     assert.ok(fs.readdirSync(dir).some(f => f.endsWith(".json") && bytes.equals(fs.readFileSync(path.join(dir, f)))), `data/mainnet-manifest.json equals no file of ${dir}`);
-  assert.equal(draftManifest.passphrase, sdk.Networks.PUBLIC);
+  const copy = JSON.parse(bytes);
+  assert.equal(copy.passphrase, sdk.Networks.PUBLIC);
+  const real = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": copy });
+  assert.equal(real.MAINNET_VAULT?.vault, copy.vaults?.flagship?.id ?? undefined);
+  if (real.MAINNET_VAULT) assert.equal(real.MAINNET_VAULT.pricing, copy.provider.id);
+  // The draft names no vault: no deployment, and the page says so.
   assert.equal(network.MAINNET_VAULT, null);
   assert.equal(network.mainnetDeployment(draftManifest), null);
 });

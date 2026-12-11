@@ -5,7 +5,7 @@ const test = require("node:test");
 const ts = require("typescript");
 const { renderToStaticMarkup } = require("react-dom/server");
 
-const network = loadTs("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(__dirname, "../data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../data/mainnet-manifest.json")) });
+const network = loadTs("lib/network.ts", { "@/data/testnet-manifest.json": require(path.join(__dirname, "../data/testnet-manifest.json")), "@/data/mainnet-manifest.json": require(require("node:path").join(__dirname, "../tests/fixtures/mainnet-draft.json")) });
 const vaults = loadTs("lib/vaults.ts", { "@/lib/network": network });
 function loadTs(file, imports) {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
