@@ -179,8 +179,9 @@ export const EVENTS_LIMIT = 100; // newest rebalance and yield events
 export const ORDERS_LIMIT = 200;
 // The deposit, withdraw and in-kind (basket) events behind the vault's USDC PnL; the route's most.
 export const FLOWS_LIMIT = 1000;
-// An XLM weight under 250 bps of equity is a short of 250 − w bps (handoff-13, section 3.1).
-export const XLM_SHORT_BELOW_BPS = 250;
+// An XLM weight under 0 is a short of −w bps of equity: under the keeper's mapping rule t3-map-v2
+// (brief 37) the targets carry no 2.5% XLM buffer, so flat XLM is 0 (it was 250 under t3-map-v1).
+export const XLM_SHORT_BELOW_BPS = 0;
 
 export function freshness(view?: Indexed): string {
   if (!view) return "Reading the indexer…";

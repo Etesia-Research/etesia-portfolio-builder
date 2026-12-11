@@ -666,14 +666,15 @@ test("D9-07: a figure that cannot be computed says why, never zero", () => {
 
 test("D9-05: each order with its fills and each fill with its legs, a short said in words, every row with its transaction", () => {
   const { lib, client } = chain();
-  assert.equal(client.weightsLabel([USDC, XLM], [9900, 100]), "USDC 99% · XLM 1% (a short of 1.5% of equity)");
-  assert.equal(client.weightsLabel([USDC, XLM], [9750, 250]), "USDC 97.5% · XLM 2.5%");
-  assert.equal(client.weightsLabel([USDC, XLM], [10500, -500]), "USDC 105% · XLM -5% (a short of 7.5% of equity)");
+  // t3-map-v2: no XLM buffer in the targets, so flat XLM is 0 and only a negative weight is a short.
+  assert.equal(client.weightsLabel([USDC, XLM], [10000, 0]), "USDC 100% · XLM 0%");
+  assert.equal(client.weightsLabel([USDC, XLM], [9900, 100]), "USDC 99% · XLM 1%");
+  assert.equal(client.weightsLabel([USDC, XLM], [10250, -250]), "USDC 102.5% · XLM -2.5% (a short of 2.5% of equity)");
   const { mod } = desk(vaults, TESTNET, { seed: {} });
   const html = renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: INDEXED, client, pool: POOL }));
   const text = textOf(html);
   assert.ok(text.includes("Published targets (orders) · newest 1 of 1, each with the transactions that filled it"), text);
-  assert.ok(text.includes("epoch 9 · USDC 99% · XLM 1% (a short of 1.5% of equity)"));
+  assert.ok(text.includes("epoch 9 · USDC 99% · XLM 1% "), text);
   assert.ok(text.includes("Execute and unwind receipts (fills) · newest 2 of 2"));
   assert.ok(text.includes("execute nonce 3 · equity 1000 → 999.9 USDC · Blend collateral 10 USDC · Blend borrow 100 XLM"), text);
   assert.ok(text.includes("unwind nonce 4 · equity 999.9 → 999.8 USDC · Blend repay 40 XLM"));
@@ -681,7 +682,7 @@ test("D9-05: each order with its fills and each fill with its legs, a short said
   // A view indexed for another contract is not shown, and says why.
   const other = renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: { ...INDEXED, orders: { status: "error", error: "indexed for contract CX, not this vault" } }, client }));
   assert.ok(!other.includes("Published targets (orders)") && textOf(other).includes("Unavailable · indexed for contract CX, not this vault"));
-  assert.equal(lib.XLM_SHORT_BELOW_BPS, 250);
+  assert.equal(lib.XLM_SHORT_BELOW_BPS, 0);
 });
 
 // ---- Follow-up 15c ----
