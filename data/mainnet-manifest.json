@@ -132,6 +132,7 @@
       "locked": false,
       "schema_version": 2,
       "salt": "6bb733f265390452bc8da41028d772914fab3ebd94f75d4055127d3cfc73ce6c",
+      "adapter": "CBOB6WJI6TTMWBMTPIGSK5LW2AX3MWBEZB2AIWJ3ZALQSEESMJDHWNP7",
       "assets": [
         {
           "address": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
@@ -285,11 +286,35 @@
     "factory": "CDKFHFJIET3A73A2YN4KV7NSV32S6YGQMUFH3DNJXLBWL4SKEGVRNFKI",
     "vault_wasm_hash": "ae3409a4090bc087b86b4e9b444d2b8017ccd97b90b069d44d005ab9f8e1468b",
     "defindex_fee_bps_of_vault_fee": 5000,
-    "ledger": 65910343,
-    "note": "the DeFindex vault is created at D7-25, after the test short is closed"
+    "ledger": 65947769,
+    "vault": "CAH4SJIEOTW4CSEECZ5OTPFAMQH2PT4JNGKZI6Z7RO3YSXIW6RACASHV",
+    "vault_code": "ae3409a4090bc087b86b4e9b444d2b8017ccd97b90b069d44d005ab9f8e1468b",
+    "name": "DeFindex-Vault-Etesia via DeFindex",
+    "symbol": "etDFX",
+    "roles": {
+      "emergency_manager": "GBVPDT7H6MA65BGVZIEQ3HQYJG7KYGQXTMU2KWCYBTWGGOFD76GTR5MO",
+      "fee_receiver": "GANMYDV6HZP2PM47E6HC5FFN5MNGGWHWWME4IBRFRAWXGHGWUK2MMB64",
+      "manager": "GANMYDV6HZP2PM47E6HC5FFN5MNGGWHWWME4IBRFRAWXGHGWUK2MMB64",
+      "rebalance_manager": "GCUSBEZLNSZFIPX76VYFMXK7RWDCQS52ZWNSJPMOQFQVJOCBTVSF4PQ2"
+    },
+    "vault_fee_bps": 0,
+    "upgradable": true,
+    "strategy": {"address": "CBOB6WJI6TTMWBMTPIGSK5LW2AX3MWBEZB2AIWJ3ZALQSEESMJDHWNP7", "name": "Etesia vault"},
+    "note": "created at D7-25 (deployment.defindex)"
+  },
+  "adapter": {
+    "id": "CBOB6WJI6TTMWBMTPIGSK5LW2AX3MWBEZB2AIWJ3ZALQSEESMJDHWNP7",
+    "asset": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    "vault": "CB2GDECXYRZGSMTVUEKDLWMP2PTPJK6HCM6EDR5Y5TNMD37KJQBE4ZG5",
+    "parent": "CAH4SJIEOTW4CSEECZ5OTPFAMQH2PT4JNGKZI6Z7RO3YSXIW6RACASHV",
+    "deployer": "GANMYDV6HZP2PM47E6HC5FFN5MNGGWHWWME4IBRFRAWXGHGWUK2MMB64",
+    "salt": "a2be5466a90e5ee54dc262cf768d35bd864de5336dd807ee0526d89accbb749f",
+    "wasm_hash": "b16346818712c9048e584195f3b2e795fb61466e6d1b47d630e86acf38bcdfa4"
   },
   "code": {
     "CB2GDECXYRZGSMTVUEKDLWMP2PTPJK6HCM6EDR5Y5TNMD37KJQBE4ZG5": "f50af345eb7117b236bc3e0e9efb4bfd80d55b7f584423657e4d3692c1538cd0",
+    "CBOB6WJI6TTMWBMTPIGSK5LW2AX3MWBEZB2AIWJ3ZALQSEESMJDHWNP7": "b16346818712c9048e584195f3b2e795fb61466e6d1b47d630e86acf38bcdfa4",
+    "CAH4SJIEOTW4CSEECZ5OTPFAMQH2PT4JNGKZI6Z7RO3YSXIW6RACASHV": "ae3409a4090bc087b86b4e9b444d2b8017ccd97b90b069d44d005ab9f8e1468b",
     "CBVO4MAQ5S6K2OVQ3X66SZ2TIMUSGDWLNQENVR626HZDXKERMER5JDZ4": "1a6a54f0bf5114ae0a816cfecd2039bcf889ac74e8b4958f80bd6c0bef91ae23",
     "CARVQXFP4JF5ELLXUMQ6DALR346YVGBMQOHB4ENA7SSVXAYABXLBDDC4": "72138d720c2d89831906a5f6e88dcf832abda02125fa32e9f0ebf1714041901f",
     "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK": "b369fb31aea78d4bae7678405b1b46fe6349ea1b9997cf643fb23ffe72865442",
@@ -323,7 +348,17 @@
     "readback": "every field matches, read at ledger 65944275",
     "configure": {"transaction": "945db26745ea89956a9aa24fc976788f0a992db7696b528d3797b0d5360543e0", "ledger": 65945806, "change": "max_turnover_bps 3000 to 10000, every other field unchanged", "readback": "config() equalled the manifest of that change, read at ledger 65945806"},
     "configure_2": {"transaction": "29fc21f128469004acbc120a3dd2bc33d394839b8c6a2e2dadcd20ed10d6993f", "ledger": 65946970, "change": "max_debt_bps 550 to 1750, every other field unchanged", "readback": "config() equalled the manifest of that change, read at ledger 65946970"},
-    "configure_3": {"transaction": "a18dcb995cacb1cb05038f6f6c4f0784b7d395c2a854033f401afaec7d7c4afd", "ledger": 65947537, "change": "max_loss_bps 50 to 200, every other field unchanged", "readback": "config() equals this manifest, read at ledger 65947540"}
+    "configure_3": {"transaction": "a18dcb995cacb1cb05038f6f6c4f0784b7d395c2a854033f401afaec7d7c4afd", "ledger": 65947537, "change": "max_loss_bps 50 to 200, every other field unchanged", "readback": "config() equals this manifest, read at ledger 65947540"},
+    "defindex": {
+      "upload_adapter": {"transaction": "1520b23a501feee4bcf56dd3c968cfb0c6dd770dd3447acffbef291837174fc8", "ledger": 65947851, "signer": "GA6LXX262MMPCKGHJVB5MKYFUMYKFKZRJHFX65GPYOMB2GZT2CTK5CJP"},
+      "deploy_adapter": {"transaction": "faa57c448d15fb82171416538a8482b9f4e5eb8d80101bff06eef04610f39f0d", "ledger": 65947888, "signer": "GANMYDV6HZP2PM47E6HC5FFN5MNGGWHWWME4IBRFRAWXGHGWUK2MMB64"},
+      "create_vault": {"transaction": "3b5874bbf6f81a9d5aeca69b22660d376a58ffb9c37594977dc9a02c4a399463", "ledger": 65947927, "signer": "GA6LXX262MMPCKGHJVB5MKYFUMYKFKZRJHFX65GPYOMB2GZT2CTK5CJP"},
+      "bind": {"transaction": "6c1765318815cc233a61f518b9bdd508a8211d891d49cbb39ac9172fbc141924", "ledger": 65947958, "signer": "GANMYDV6HZP2PM47E6HC5FFN5MNGGWHWWME4IBRFRAWXGHGWUK2MMB64"},
+      "first_deposit": {"transaction": "491b4bad7752d619b319c9f514bc03b5f386382cd4b67bc6a341c4e50f0e85a8", "ledger": 65947998, "usdc": 2},
+      "invest": {"transaction": "b0c9a43614e14d843746018be371b7cb070c6baaebab1ac7e2d3f1aff0fb5949", "ledger": 65948078, "usdc": 2, "signer": "GCUSBEZLNSZFIPX76VYFMXK7RWDCQS52ZWNSJPMOQFQVJOCBTVSF4PQ2"},
+      "deposit": {"transaction": "524bde4f87c0774260909885fd91f40d153e4cfe8a7fc19f517299fb10de5206", "ledger": 65948102, "usdc": 1},
+      "withdraw": {"transaction": "773dce7b7e75fcc82df2bdd3a5639674cc8d80bd92ecf19adf5bdc4dd992f3bc", "ledger": 65948121, "shares": 10000000}
+    }
   },
   "read_ledgers": {
     "first": 65942288,
