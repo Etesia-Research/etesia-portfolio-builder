@@ -31,15 +31,15 @@ The full manual scripts, with the expected page text, are in [docs/testnet-walkt
 - Shows return, Sharpe, drawdown and correlation for the selected basket.
 - Takes wallet holdings as funding, a risk cap and a cash reserve, and returns a risk-balanced allocation with a three-year historical simulation.
 - Executes or simulates that allocation, depending on the network (see the table).
-- On testnet, shows the vault's share price, TVL, NAV and allocation history, performance, Blend yield and rebalance events, read from the Etesia indexer ([screenshots](docs/testnet-walkthrough.md#what-the-vault-page-shows)).
+- On testnet and mainnet, shows the vault's share price, TVL, NAV and allocation history, performance, Blend yield and rebalance events, read from the Etesia indexer ([screenshots](docs/testnet-walkthrough.md#what-the-vault-page-shows)).
 
 | | Testnet | Mainnet |
 |---|---|---|
 | Wallets (Stellar Wallets Kit) | Freighter, xBull | Freighter, Albedo, xBull, Lobstr Vault, HOT Wallet |
 | Products you can allocate | XLM, Etesia-TF | XLM, AQUA, ETH, BTC, SHX, Etesia-TF |
 | Cash reserves | USDC, and USTRY through its stand-in tRESERVE | USDC, EURC, USTRY |
-| Builder execution | Wallet-signed transactions: trustlines, Soroswap swaps, vault deposit, withdrawal or redemption | Simulated with quotes; nothing is signed |
-| Vault page | Live: deposit, withdraw, indexed metrics | Not deployed |
+| Builder execution | Wallet-signed transactions: trustlines, Soroswap swaps, vault deposit, withdrawal or redemption | Wallet-signed transactions: trustlines, Soroswap Aggregator swaps, vault deposit, withdrawal or redemption |
+| Vault page | Live: deposit, withdraw, indexed metrics | Live: deposit, withdraw, live contract reads, indexed metrics |
 
 Market data comes from mainnet daily closes on both networks.
 
@@ -54,7 +54,7 @@ Market data comes from mainnet daily closes on both networks.
 | `/` | Builder, mainnet mode |
 | `/?network=testnet` | Builder, testnet mode |
 | `/stellar_tf_vault/testnet` | Vault page on testnet; `?amount=<USDC>` prefills a deposit |
-| `/stellar_tf_vault/mainnet` | Vault page on mainnet, shown as not deployed |
+| `/stellar_tf_vault/mainnet` | Vault page on mainnet |
 | `/stellar_tf_vault` | Etesia-TF strategy factsheet; no wallet needed |
 | `/testnet` | Redirects to `/stellar_tf_vault/testnet` |
 

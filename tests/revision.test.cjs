@@ -310,7 +310,10 @@ function withMainnetEntry() {
 test("deposits stay off on mainnet with its registry entry present, while testnet deposits are open", () => {
   const registry = withMainnetEntry();
   const mainnet = registry.VAULTS[0].networks.mainnet;
-  assert.deepEqual([registry.VAULTS[0].deposits, registry.depositsOpen(mainnet), registry.depositsOpen(TESTNET)], [{ mainnet: false, testnet: true }, false, true]);
+  // As released, mainnet deposits are on (D9-13); with the switch off, the desk refuses them.
+  assert.deepEqual([registry.VAULTS[0].deposits, registry.depositsOpen(mainnet)], [{ mainnet: true, testnet: true }, true]);
+  registry.VAULTS[0].deposits.mainnet = false;
+  assert.deepEqual([registry.depositsOpen(mainnet), registry.depositsOpen(TESTNET)], [false, true]);
   const { html } = desk(registry, mainnet);
   const page = html("mainnet");
   assert.ok(page.includes("Deposits are not open on Stellar mainnet yet."), page);
@@ -328,7 +331,7 @@ test("deposits stay off on mainnet with its registry entry present, while testne
 test("the desk shows the long/short copy and the audit warning with the deposit flow, and has no in-kind redemption", () => {
   const page = desk(vaults, TESTNET).html("testnet");
   assert.ok(textOf(page).includes(vaults.VAULTS[0].longShort));
-  assert.equal(vaults.VAULTS[0].longShort, "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. A withdrawal is paid only from the vault's USDC on hand and the USDC collateral it can release, up to the maximum shown; while a short is open, its debt bound can lower that maximum. For more, ask the keeper to free USDC, then withdraw again.");
+  assert.equal(vaults.VAULTS[0].longShort, "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. XLM shorts are not enabled yet. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. A withdrawal is paid only from the vault's USDC on hand and the USDC collateral it can release, up to the maximum shown; while a short is open, its debt bound can lower that maximum. For more, ask the keeper to free USDC, then withdraw again.");
   // The status is not read yet: the warning shows, inside the deposit column.
   const column = page.split("① Deposit USDC")[1].split("② Partial withdraw")[0];
   assert.ok(column.includes("⚠ Audit underway</strong> The external audit of the Etesia vault contracts is not complete yet."), column);

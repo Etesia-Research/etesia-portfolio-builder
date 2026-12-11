@@ -233,12 +233,16 @@ test("after a deposit the vault page shows how to add the share token to a walle
 
 test("the card's sentence is the current strategy until mainnet deposits open, then the launch list's", async () => {
   const [vault] = vaults.VAULTS;
-  assert.equal(vaults.cardStrategy(vault), vault.strategy);
-  assert.ok((await render({ vault: "stellar_tf_vault", network: "mainnet" })).includes(vault.strategy));
+  const closed = { ...vaults, VAULTS: [{ ...vault, deposits: { mainnet: false, testnet: true } }] };
+  closed.findVault = (slug) => closed.VAULTS.find(v => v.slug === slug);
+  assert.equal(vaults.cardStrategy(closed.VAULTS[0]), vault.strategy);
+  assert.ok((await render({ vault: "stellar_tf_vault", network: "mainnet" }, closed)).includes(vault.strategy));
+  // As released, mainnet deposits are on: the card reads the launch list's sentence.
+  assert.equal(vaults.cardStrategy(vault), vault.launchStrategy);
   const launched = { ...vaults, VAULTS: [{ ...vault, deposits: { mainnet: true, testnet: true } }] };
   launched.findVault = (slug) => launched.VAULTS.find(v => v.slug === slug);
   const html = await render({ vault: "stellar_tf_vault", network: "mainnet" }, launched);
-  assert.ok(html.includes("A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool. Capital outside the trend positions is held in USTRY reserves and a USDC buffer."));
+  assert.ok(html.includes("A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool, not enabled yet. Capital outside the trend positions is held in USTRY reserves and a USDC buffer."));
   assert.ok(!html.includes("ETH") && !html.includes("long-only"));
 });
 
@@ -273,7 +277,7 @@ test("a deployed mainnet manifest in that file opens the mainnet page, with main
   const deployed = load("lib/network.ts", { "@/data/testnet-manifest.json": testnetManifest, "@/data/mainnet-manifest.json": deployedFixture });
   const registry = load("lib/vaults.ts", { "@/lib/network": deployed });
   assert.equal(registry.VAULTS[0].networks.mainnet.vault, deployedFixture.vaults.flagship.id);
-  assert.deepEqual(registry.VAULTS[0].deposits, { mainnet: false, testnet: true });
+  assert.deepEqual(registry.VAULTS[0].deposits, { mainnet: true, testnet: true });
   assert.ok((await render({ vault: "stellar_tf_vault", network: "mainnet" }, registry)).includes('<vault-desk data-network="mainnet"'));
 });
 

@@ -39,10 +39,10 @@ export const VAULTS: Vault[] = [
     slug: "stellar_tf_vault", name: "Etesia-TF", coin: "etesia-tf", factsheet: "/stellar_tf_vault",
     strategy: "A systematic, long-only trend-following strategy with risk-parity allocation across XLM, AQUA, ETH and BTC. Capital outside the trend positions is held in USTRY reserves and USDC and XLM buffers.",
     // Wording approved by the user in piece 15 ("Full copy (Recommended)"); the XLM buffer removed on the user's word (t3-map-v2).
-    launchStrategy: "A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool. Capital outside the trend positions is held in USTRY reserves and a USDC buffer.",
-    longShort: "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. A withdrawal is paid only from the vault's USDC on hand and the USDC collateral it can release, up to the maximum shown; while a short is open, its debt bound can lower that maximum. For more, ask the keeper to free USDC, then withdraw again.",
+    launchStrategy: "A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool, not enabled yet. Capital outside the trend positions is held in USTRY reserves and a USDC buffer.",
+    longShort: "Etesia-TF follows a systematic trend strategy on XLM and AQUA. AQUA is held long only. XLM can be held long, or short: the vault can borrow XLM from one Blend pool against USDC collateral and sell it. XLM shorts are not enabled yet. Capital outside these positions is held in USTRY and USDC, part of the USDC supplied to Blend. A withdrawal is paid only from the vault's USDC on hand and the USDC collateral it can release, up to the maximum shown; while a short is open, its debt bound can lower that maximum. For more, ask the keeper to free USDC, then withdraw again.",
     networks: { mainnet: MAINNET_VAULT, testnet: TESTNET },
-    deposits: { mainnet: false, testnet: true },
+    deposits: { mainnet: true, testnet: true },
   },
 ];
 
