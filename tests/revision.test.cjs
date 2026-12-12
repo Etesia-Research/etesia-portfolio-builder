@@ -206,7 +206,8 @@ test("live metrics: NAV, share price, supply, holdings, collateral, debt, short 
   assert.ok(html.includes("NAV 2500 USDC total_assets() · ledger 101"), html);
   assert.ok(html.includes("Share price 1.002 USDC convert_to_assets(one share), after pending fees · ledger 102"));
   assert.ok(html.includes("Share supply 24950.099800399201 shares total_supply() · ledger 103"));
-  assert.ok(html.includes("Collateral 10000 USDC USDC collateral in the Blend pool, holdings() Debt"));
+  assert.ok(html.includes("Collateral 10000 USDC USDC collateral in the Blend pool, holdings() USDC lent on Blend"));
+  assert.ok(html.includes("USDC lent on Blend 0 USDC · 0.00% of NAV USDC supplied to the Blend pool for yield, holdings(); not in the vault's liquid USDC until the keeper recalls it Debt"), html);
   assert.ok(html.includes("Debt 72200 XLM debt in the Blend pool, holdings() Short size"));
   assert.ok(html.includes("Short size 72200 XLM ≈ 7220 USDC (mark at ledger 106)"));
   assert.ok(html.includes("Health factor 1.2500 · floor 1.1000 effective collateral ÷ effective debt on the Blend pool's oracle · ledgers 107–109"), html);
@@ -227,11 +228,24 @@ test("with no debt open, the short and the health factor say so; a missing view 
   // A deployment without holdings(): the figures read from it are not available.
   const old = chain({ views: shortViews({ "vault.holdings": undefined }) });
   const missing = await old.client.readMetrics();
-  for (const key of ["holdings", "collateral", "debts", "short"]) assert.deepEqual(missing[key], { ok: false, reason: "Not available: the deployed code has no holdings() view" }, key);
+  for (const key of ["holdings", "collateral", "lent", "debts", "short"]) assert.deepEqual(missing[key], { ok: false, reason: "Not available: the deployed code has no holdings() view" }, key);
   const html = render(missing);
   assert.ok(html.includes("Collateral Not available: the deployed code has no holdings() view") && html.includes("Short size Not available"));
   assert.ok(!/Collateral 0 USDC|No short open|Debt None/.test(html));
   assert.ok(html.includes("NAV 2500 USDC"));
+});
+
+test("the USDC lent on Blend is the USDC row's supply in holdings(), shown with its share of NAV", async () => {
+  // Mainnet figures: 13.7737091 USDC supplied out of a NAV of 247.7006091 USDC.
+  const { lib, client } = chain({ views: shortViews({ "vault.total_assets": { value: 2477006091n, ledger: 104 },
+    "vault.holdings": { value: [{ asset: USDC, spot: 206421058n, supply: 137737091n, collateral: 0n, debt: 0n }, { asset: XLM, spot: 186024n, supply: 0n, collateral: 0n, debt: 0n }], ledger: 104 } }) });
+  const m = await client.readMetrics();
+  assert.deepEqual([m.lent.value, m.lent.ledger], [137737091n, 104]);
+  const html = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: m, net: TESTNET, assetSymbol: client.assetSymbol })));
+  assert.ok(html.includes("USDC lent on Blend 13.7737091 USDC · 5.56% of NAV USDC supplied to the Blend pool"), html);
+  // Without a NAV read, the amount alone.
+  const noNav = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: { ...m, nav: { ok: false, reason: "Not available: x" } }, net: TESTNET, assetSymbol: client.assetSymbol })));
+  assert.ok(noNav.includes("USDC lent on Blend 13.7737091 USDC USDC supplied"), noNav);
 });
 
 test("health factor: not available on a stale, missing, non-positive or future oracle price; the age bound is the smaller of max_price_age and one day", async () => {
@@ -672,7 +686,7 @@ test("D9-05: each order with its fills and each fill with its legs, a short said
   // t3-map-v2: no XLM buffer in the targets, so flat XLM is 0 and only a negative weight is a short.
   assert.equal(client.weightsLabel([USDC, XLM], [10000, 0]), "USDC 100% · XLM 0%");
   assert.equal(client.weightsLabel([USDC, XLM], [9900, 100]), "USDC 99% · XLM 1%");
-  assert.equal(client.weightsLabel([USDC, XLM], [10250, -250]), "USDC 102.5% · XLM -2.5% (a short of 2.5% of equity)");
+  assert.equal(client.weightsLabel([USDC, XLM], [10250, -250]), "USDC 102.5% · XLM -2.5%");
   const { mod } = desk(vaults, TESTNET, { seed: {} });
   const html = renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: INDEXED, client, pool: POOL }));
   const text = textOf(html);
@@ -685,7 +699,6 @@ test("D9-05: each order with its fills and each fill with its legs, a short said
   // A view indexed for another contract is not shown, and says why.
   const other = renderToStaticMarkup(React.createElement(mod.IndexedVault, { indexed: { ...INDEXED, orders: { status: "error", error: "indexed for contract CX, not this vault" } }, client }));
   assert.ok(!other.includes("Published targets (orders)") && textOf(other).includes("Unavailable · indexed for contract CX, not this vault"));
-  assert.equal(lib.XLM_SHORT_BELOW_BPS, 0);
 });
 
 // ---- Follow-up 15c ----

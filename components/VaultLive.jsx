@@ -53,7 +53,7 @@ export function LiveMetrics({ metrics, net, assetSymbol, readAt }) {
   const units = (asset, value) => fromUnits(value, decimalsOf(asset));
   const amount = (asset, value) => `${units(asset, value)} ${assetSymbol(asset)}`;
   const usdc = (value) => `${fromUnits(value, net.usdc.decimals)} USDC`;
-  const common = commonLedger([m.nav, m.pps, m.supply, m.holdings, m.collateral, m.debts, m.short, m.health]);
+  const common = commonLedger([m.nav, m.pps, m.supply, m.holdings, m.collateral, m.lent, m.debts, m.short, m.health]);
   const tile = (props) => <Tile common={common} {...props} />;
   return <section className="vault-metrics" aria-label={`Live vault metrics, ${net.label}`}>
     <Heading title="Live metrics" net={net} what="contracts" common={common} readAt={readAt} />
@@ -62,6 +62,8 @@ export function LiveMetrics({ metrics, net, assetSymbol, readAt }) {
       {tile({ label: "Share price", read: m.pps, show: (v) => `${fromUnits(v, PPS_DECIMALS)} USDC`, source: "convert_to_assets(one share), after pending fees" })}
       {tile({ label: "Share supply", read: m.supply, show: (v) => `${fromUnits(v, SHARE_DECIMALS)} shares`, source: "total_supply()" })}
       {tile({ label: "Collateral", read: m.collateral, show: usdc, source: "USDC collateral in the Blend pool, holdings()" })}
+      {tile({ label: "USDC lent on Blend", read: m.lent, source: "USDC supplied to the Blend pool for yield, holdings(); not in the vault's liquid USDC until the keeper recalls it",
+        show: (v) => `${usdc(v)}${m.nav?.ok && m.nav.value > BigInt(0) ? ` · ${(Number(v * BigInt(10000) / m.nav.value) / 100).toFixed(2)}% of NAV` : ''}` })}
       {tile({ label: "Debt", read: m.debts, show: (list) => list.length ? list.map((d) => amount(d.asset, d.amount)).join(' · ') : 'None', source: "debt in the Blend pool, holdings()" })}
       {tile({ label: "Short size", read: m.short, source: "XLM debt, holdings(); valued at the pricing contract's mark",
         show: (s) => s.amount === BigInt(0) ? 'No short open' : `${fromUnits(s.amount, net.assets.XLM?.decimals ?? 7)} XLM${s.value != null ? ` ≈ ${usdc(s.value)} (mark at ledger ${s.markLedger})` : s.valueReason ? ` · USDC value ${s.valueReason}` : ''}` })}

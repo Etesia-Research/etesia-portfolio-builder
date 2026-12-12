@@ -179,9 +179,6 @@ export const EVENTS_LIMIT = 100; // newest rebalance and yield events
 export const ORDERS_LIMIT = 200;
 // The deposit, withdraw and in-kind (basket) events behind the vault's USDC PnL; the route's most.
 export const FLOWS_LIMIT = 1000;
-// An XLM weight under 0 is a short of −w bps of equity: under the keeper's mapping rule t3-map-v2
-// (brief 37) the targets carry no 2.5% XLM buffer, so flat XLM is 0 (it was 250 under t3-map-v1).
-export const XLM_SHORT_BELOW_BPS = 0;
 
 export function freshness(view?: Indexed): string {
   if (!view) return "Reading the indexer…";
@@ -563,7 +560,7 @@ export function vaultClient(net: VaultNetworkConfig) {
 
   // The live vault metrics (D7-24), each read from the chain with its ledger:
   // NAV (total_assets), the price per share, the share supply, the holdings,
-  // the USDC collateral, the debt, the short (the debt of the XLM asset, valued
+  // the USDC collateral, the USDC lent on Blend, the debt, the short (the debt of the XLM asset, valued
   // at the pricing contract's mark) and the health factor on the pool's oracle.
   // It never throws: an unexpected failure leaves every figure not available with its reason.
   async function readMetrics() {
@@ -571,7 +568,7 @@ export function vaultClient(net: VaultNetworkConfig) {
       return await metrics();
     } catch (err) {
       const failed = { ok: false as const, reason: `Not available: ${vaultError(err)}` };
-      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, debts: failed, short: failed, health: failed, pool: undefined };
+      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, lent: failed, debts: failed, short: failed, health: failed, pool: undefined };
     }
   }
   async function metrics() {
@@ -585,6 +582,7 @@ export function vaultClient(net: VaultNetworkConfig) {
       return !holdings.ok ? holdings : !config.ok ? config : { ok: true, value: f(holdings.value), ledger: holdings.ledger };
     }
     const collateral = pick((list) => list.find((h) => kindOf(h.asset) === "Settlement")?.collateral ?? ZERO);
+    const lent = pick((list) => list.find((h) => kindOf(h.asset) === "Settlement")?.supply ?? ZERO);
     const debts = pick((list) => list.filter((h) => h.debt > ZERO).map((h) => ({ asset: h.asset, amount: h.debt })));
     const xlm = config.ok ? config.value.assets.find((a: any) => a.kind?.[0] === "Xlm") : undefined;
     type Short = { amount: bigint; value: bigint | null; markLedger: number | null; valueReason: string | null };
@@ -606,7 +604,7 @@ export function vaultClient(net: VaultNetworkConfig) {
         ? { value: mulDiv(short.value.amount, mark.value.price, BigInt(10) ** BigInt(xlm.decimals) * BigInt(100000), true), markLedger: mark.ledger } : {}) } };
     }
     // The vault's Blend pool: null when it has none, undefined when config() was not read.
-    return { nav, pps, supply, holdings, collateral, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : undefined };
+    return { nav, pps, supply, holdings, collateral, lent, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : undefined };
   }
 
   // The pool's reads behind blendHealth: positions, reserves, the oracle the pool names, and its prices.
@@ -712,11 +710,9 @@ export function vaultClient(net: VaultNetworkConfig) {
   const assetSymbol = (contract: string) =>
     Object.values(net.assets).find((asset) => asset.address === contract)?.symbol ?? contract;
 
-  // An order's weights in words: an XLM weight under XLM_SHORT_BELOW_BPS is a short (D9-05).
-  const weightsLabel = (assets: string[], weights: (number | string)[]) => assets.map((asset, i) => {
-    const w = Number(weights[i]);
-    return `${assetSymbol(asset)} ${w / 100}%${asset === net.assets.XLM?.address && w < XLM_SHORT_BELOW_BPS ? ` (a short of ${(XLM_SHORT_BELOW_BPS - w) / 100}% of equity)` : ""}`;
-  }).join(" · ");
+  // An order's weights in words: a negative XLM weight is a short (D9-05).
+  const weightsLabel = (assets: string[], weights: (number | string)[]) =>
+    assets.map((asset, i) => `${assetSymbol(asset)} ${Number(weights[i]) / 100}%`).join(" · ");
   // A fill's Blend legs and its equity, in words.
   const fillLabel = (f: { kind: string; nonce: number; equity_before: number | string; equity_after: number | string; legs: { request: string; asset: string; amount: number | string }[] }) => {
     const decimals = (asset: string) => Object.values(net.assets).find((a) => a.address === asset)?.decimals ?? 7;
@@ -724,8 +720,13 @@ export function vaultClient(net: VaultNetworkConfig) {
     return `nonce ${f.nonce} · equity ${fromUnits(BigInt(String(f.equity_before)), net.usdc.decimals)} → ${fromUnits(BigInt(String(f.equity_after)), net.usdc.decimals)} USDC${legs ? ` · ${legs}` : ""}`;
   };
 
-  const targetLabel = (t: { assets: string[]; weights_bps: number[]; yield_bps: number }) =>
-    `${weightsLabel(t.assets, t.weights_bps)} · Blend yield ${t.yield_bps / 100}% of the residual reserve`;
+  // The most the target lets the vault lend on Blend, as execution.rs yield_limit: yield_bps of the
+  // residual, the Reserve and Settlement weights less the USDC's 250 bps floor.
+  const targetLabel = (t: { assets: string[]; weights_bps: number[]; yield_bps: number }) => {
+    const kind = (asset: string) => Object.values(net.assets).find((a) => a.address === asset)?.kind;
+    const residual = t.assets.reduce((r, asset, i) => kind(asset) === "Reserve" || kind(asset) === "Settlement" ? r + Number(t.weights_bps[i]) : r, -250);
+    return `${weightsLabel(t.assets, t.weights_bps)} · Blend lending at most ${residual * t.yield_bps / 1e6}% of equity`;
+  };
 
   // One readable line per rebalance or Blend-yield event; plan and target rows
   // reuse the decoded USDC equity and weights of the history and allocations views.

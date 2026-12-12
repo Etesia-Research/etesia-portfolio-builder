@@ -130,7 +130,7 @@ test("freshness, sampling, event details and Blend accrual read the D5-05 shapes
   assert.equal(lib.sample([1, 2], 8).length, 2);
   const [targetEvent, plan, position] = fixtures.events.events;
   assert.equal(lib.eventDetail(plan, fixtures.history, fixtures.allocations), "nonce 46 · equity 1000.5 → 1000.4 USDC");
-  assert.equal(lib.eventDetail(targetEvent, fixtures.history, fixtures.allocations), "epoch 3 · XLM 12% · tRESERVE 85.5% · USDC 2.5% · Blend yield 4% of the residual reserve");
+  assert.equal(lib.eventDetail(targetEvent, fixtures.history, fixtures.allocations), "epoch 3 · XLM 12% · tRESERVE 85.5% · USDC 2.5% · Blend lending at most 3.42% of equity");
   assert.equal(lib.eventDetail(position), "Blend supply 100 USDC");
   assert.equal(lib.eventDetail({ kind: "rewards", tx_hash: hash("e"), data: [USDC, "9007199254740993"] }), `["${USDC}","9007199254740993"]`);
 });
