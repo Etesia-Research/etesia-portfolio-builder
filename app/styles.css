@@ -677,6 +677,7 @@
   .coin-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
+    grid-auto-rows: 1fr; /* every card the same height, the vault card's links included */
     gap: 1px;
     background: var(--rule);
     border: 1px solid var(--rule);

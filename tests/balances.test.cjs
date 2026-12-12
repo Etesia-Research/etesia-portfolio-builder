@@ -674,7 +674,7 @@ test("close labels show the completed UTC candle date without changing price tim
   const stamp = h.prices.bySymbol.USDC.ts;
   assert.match(text(h.Ticker({ coins: [{ tk: "USDC" }] })), /close 9\/18\/2026/);
   assert.equal(h.prices.bySymbol.USDC.ts, stamp);
-  assert.equal(h.metricNote({ window_end: stamp, simulated: true, stale: true }), "Simulated · Stale · Window · unavailable to 9/18/2026");
+  assert.equal(h.metricNote({ window_end: stamp, simulated: true, stale: true }), "Stale · Window · unavailable to 9/18/2026");
 });
 
 test("unsupported selected vault blocks construction instead of silently disappearing", () => {
@@ -725,7 +725,8 @@ test("mainnet mode: the vault card shows only mainnet research figures and links
   const tree = vaultCard(h, "mainnet");
   assert.equal(nodes(tree).some(node => node.type?.loader), false); // no indexed testnet figures are mounted
   assert.match(text(tree), /Mainnet vault not deployed yet/);
-  assert.match(text(tree), /Sharpe · annualized · simulated/);
+  assert.match(text(tree), /Sharpe · annualized0\.84/);
+  assert.ok(!/simulated/i.test(text(tree)), text(tree));
   assert.deepEqual(links(tree), ["/stellar_tf_vault", "/stellar_tf_vault/mainnet"]);
   assert.match(text(tree), /Factsheet/);
   assert.match(text(tree), /Open vault/);
@@ -737,14 +738,16 @@ test("mainnet mode: the vault card shows only mainnet research figures and links
 test("mainnet mode with a mainnet deployment (config only): the card shows that deployment's indexed figures, never testnet's", () => {
   const h = harness([], withMainnet);
   const tree = vaultCard(h, "mainnet");
-  assert.deepEqual(nodes(tree).find(node => node.type?.loader).props, { indexer: "vaults/mainnet-fixture" });
+  assert.equal(nodes(tree).find(node => node.type?.loader).props.indexer, "vaults/mainnet-fixture");
   assert.match(text(tree), /Mainnet vault · mainnet-fixture/);
   assert.deepEqual(links(tree), ["/stellar_tf_vault", "/stellar_tf_vault/mainnet"]);
-  // While the live track is short, the simulated Sharpe sits beside the indexed figures; no testnet figure.
-  assert.match(text(tree), /Sharpe · annualized · simulated0\.84/);
-  assert.ok(!/testnet|Market cap/i.test(text(tree)), text(tree));
+  // While the live track is short, the backtest's Sharpe takes the share price's place beside TVL; no testnet figure, no "simulated".
+  const entry = nodes(tree).find(node => node.type?.loader);
+  assert.match(text(entry.props.sharpe), /^Sharpe · annualized0\.84$/);
+  assert.ok(!/testnet|Market cap|simulated/i.test(text(tree)), text(tree));
   const inBasket = vaultCard(h, "mainnet", { hasBasket: true, correlation: { status: "available", correlation: 0.2, simulated: true } });
-  assert.match(text(inBasket), /ρ 0\.20 · simulated/);
+  assert.match(text(inBasket), /ρ 0\.20/);
+  assert.ok(!/simulated/i.test(text(inBasket)));
   const note = text(h.Sidecar({ network: "mainnet", basket: ["ETESIA-TF"], coins: [], analytics: null, analyticsLoading: false, removeFromBasket() {} }));
   assert.ok(note.includes("a simulated $1 share price: not the mainnet vault's indexed share price."));
 });
@@ -754,7 +757,7 @@ test("testnet mode: the vault card shows only the testnet vault's two indexed fi
   const tree = vaultCard(h, "testnet", { hasBasket: true, correlation: { status: "available", correlation: 0.2, simulated: true } });
   const entry = nodes(tree).find(node => node.type?.loader);
   assert.match(String(entry.type.loader), /components\/VaultCatalogEntry/);
-  assert.deepEqual(entry.props, { indexer: "vaults/flagship" });
+  assert.deepEqual(entry.props, { indexer: "vaults/flagship", sharpe: null }); // testnet: share price and TVL, no Sharpe
   assert.match(text(tree), /Testnet vault · pre-2026-12-16-reset-t3/);
   assert.deepEqual(links(tree), ["/stellar_tf_vault/testnet"]);
   // No simulated (mainnet research) analytics, correlation pill or factsheet link in testnet mode.

@@ -54,7 +54,7 @@ const corrColor = (c) => c < 0.15 ? 'good' : c < 0.45 ? 'warn' : 'bad';
 const fmtDate = (stamp) => stamp ? new Date(stamp).toLocaleDateString('en-US', { timeZone: 'UTC' }) : 'unavailable';
 // Stored daily closes use the following midnight UTC as their boundary.
 const fmtCloseDate = (stamp) => stamp ? fmtDate(new Date(new Date(stamp).getTime() - 86400000)) : 'unavailable';
-const metricNote = (metric, error) => error || metric?.reason || (metric ? `${metric.simulated ? 'Simulated · ' : ''}${metric.stale ? 'Stale · ' : ''}Window · ${fmtCloseDate(metric.window_start)} to ${fmtCloseDate(metric.window_end)}` : 'Loading…');
+const metricNote = (metric, error) => error || metric?.reason || (metric ? `${metric.stale ? 'Stale · ' : ''}Window · ${fmtCloseDate(metric.window_start)} to ${fmtCloseDate(metric.window_end)}` : 'Loading…');
 
 const fmtPercent = value => value == null ? '—' : `${(value * 100).toFixed(2)}%`;
 
@@ -206,6 +206,10 @@ function CoinCard({ coin, network, selected, correlation, correlationLoading, ha
   const indexedVault = Boolean(deployment);
   // The simulated research analytics: on mainnet beside the indexed figures too, while the live track is short.
   const research = !indexedVault || network === 'mainnet';
+  const sharpe = <div title={metricNote(coin.analytics, coin.analyticsError)}>
+    <div className="stat-label">Sharpe · annualized</div>
+    <div className="stat-val">{coin.sharpe == null ? '—' : coin.sharpe.toFixed(2)}</div>
+  </div>;
   return (
     <div className={`product-card-wrap ${selected ? 'is-selected' : ''}`}>
     <button type="button" className={`coin-card ${selected ? 'selected' : ''}`} onClick={onToggle} data-tk={coin.tk} aria-pressed={selected} disabled={!selectable}>
@@ -217,22 +221,16 @@ function CoinCard({ coin, network, selected, correlation, correlationLoading, ha
       {!coin.simulated && !coin.allocationSupported && <div className="product-status">Analytics only · allocation API update required</div>}
       {['eth', 'btc'].includes(coin.id) && <div className="data-note">Underlying price history</div>}
       {hasBasket && research && <div className={`corr-pill ${corr == null ? '' : corrColor(corr)}`} title={metricNote(correlation, correlation?.error)}>
-        {correlationLoading ? 'ρ loading…' : corr == null ? 'ρ unavailable' : `ρ ${corr.toFixed(2)}${correlation.simulated ? ' · simulated' : ''}${correlation.stale ? ' · stale' : ''}`}
+        {correlationLoading ? 'ρ loading…' : corr == null ? 'ρ unavailable' : `ρ ${corr.toFixed(2)}${correlation.stale ? ' · stale' : ''}`}
       </div>}
-      {indexedVault && <VaultCatalogEntry indexer={deployment.indexer} />}
-      {research && <>
-      <div className="stats">
+      {indexedVault ? <VaultCatalogEntry indexer={deployment.indexer} sharpe={research ? sharpe : null} /> : <div className="stats">
         {!vault && <div title={`${coin.marketCap.reason || ''} ${coin.marketCap.as_of ? fmtDate(coin.marketCap.as_of) : ''}`}>
           <div className="stat-label">{coin.marketCap.basis === 'issuer_net_value' ? 'Issuer net value' : 'Market cap'}{coin.marketCap.stale && coin.mcap != null ? ' · stale' : ''}</div>
           <div className="stat-val">{fmtMcap(coin.mcap)}</div><div className="bar-track"><div className="bar-fill" style={{ width: `${mcapFrac * 100}%` }} /></div>
         </div>}
-        <div title={metricNote(coin.analytics, coin.analyticsError)}>
-          <div className="stat-label">Sharpe · annualized{coin.simulated ? ' · simulated' : ''}</div>
-          <div className="stat-val">{coin.sharpe == null ? '—' : coin.sharpe.toFixed(2)}</div>
-        </div>
-      </div>
-      <div className="data-note">{metricNote(coin.analytics, coin.analyticsError)}</div>
-      </>}
+        {sharpe}
+      </div>}
+      {research && <div className="data-note">{metricNote(coin.analytics, coin.analyticsError)}</div>}
       {hasBasket && research && !correlationLoading && corr == null && <div className="data-note">{correlation?.reason || correlation?.error || 'Correlation unavailable'}</div>}
     </button>
     {vault && <div className="product-links">

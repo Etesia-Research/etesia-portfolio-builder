@@ -354,6 +354,13 @@ test("the compact catalog card shows at most share price and TVL with one freshn
   assert.ok(down.includes("Indexer unavailable") && !/\d\.\d/.test(down));
   assert.equal(render(header("missing")).match(/>—</g).length, 2);
   assert.equal(render(null).match(/>…</g).length, 2);
+  // The mainnet card: the Sharpe in the share price's place, the freshness on TVL's label and title, no note line.
+  const sharpe = React.createElement("div", null, "Sharpe · annualized 0.29");
+  const withSharpe = (summary) => renderToStaticMarkup(React.createElement(VaultFigures, { summary, sharpe }));
+  const mainnet = withSharpe(fixtures.summary);
+  assert.ok(mainnet.includes("Sharpe · annualized 0.29") && !mainnet.includes("Share price") && mainnet.includes(">1,000.82<"), mainnet);
+  assert.ok(!mainnet.includes("data-note") && mainnet.includes('title="Fresh · indexed 2026-11-11 12:55 UTC"'), mainnet);
+  assert.ok(withSharpe(header("stale", "2026-11-11T12:00:00+00:00", 3300)).includes("TVL · USDC · stale"));
 });
 
 test("proxy forwards withdraw reports (POST) and their reads (GET by id), and gives the keeper's refusals in the Builder's words", async () => {

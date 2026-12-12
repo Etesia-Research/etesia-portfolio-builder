@@ -11,8 +11,9 @@ const REFRESH_MS = 300000; // the indexer takes one snapshot every 300 s
 const num = (value, digits) => value.toLocaleString('en-US', { maximumFractionDigits: digits });
 const when = (iso) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
-// A figure only from a usable summary (else —, never a stand-in) and one short freshness line.
-export function VaultFigures({ summary }) {
+// A figure only from a usable summary (else —, never a stand-in) and one short freshness line. With a
+// Sharpe stat (the mainnet card) it takes the share price's place, and the freshness moves to TVL's label and title.
+export function VaultFigures({ summary, sharpe = null }) {
   const usable = summary && summary.status !== 'error' && summary.status !== 'missing';
   const figure = (value, digits) => !summary ? '…' : usable && value != null ? num(value, digits) : '—';
   const note = !summary ? 'Reading the indexer…'
@@ -21,14 +22,14 @@ export function VaultFigures({ summary }) {
     : `${summary.status === 'stale' ? 'Stale' : 'Fresh'} · indexed ${when(summary.as_of)}`;
   return <>
     <div className="stats">
-      <div><div className="stat-label">Share price · USDC</div><div className="stat-val">{figure(summary?.share_price_usdc, 4)}</div></div>
-      <div><div className="stat-label">TVL · USDC</div><div className="stat-val">{figure(summary?.tvl_usdc, 2)}</div></div>
+      {sharpe ?? <div><div className="stat-label">Share price · USDC</div><div className="stat-val">{figure(summary?.share_price_usdc, 4)}</div></div>}
+      <div title={sharpe ? note : undefined}><div className="stat-label">TVL · USDC{sharpe && summary?.status === 'stale' ? ' · stale' : ''}</div><div className="stat-val">{figure(summary?.tvl_usdc, 2)}</div></div>
     </div>
-    <div className="data-note" data-status={summary?.status ?? 'loading'}>{note}</div>
+    {!sharpe && <div className="data-note" data-status={summary?.status ?? 'loading'}>{note}</div>}
   </>;
 }
 
-export default function VaultCatalogEntry({ indexer }) {
+export default function VaultCatalogEntry({ indexer, sharpe = null }) {
   const [summary, setSummary] = useState(null);
   useEffect(() => {
     let current = true;
@@ -39,5 +40,5 @@ export default function VaultCatalogEntry({ indexer }) {
     const interval = setInterval(load, REFRESH_MS);
     return () => { current = false; clearInterval(interval); };
   }, [indexer]);
-  return <VaultFigures summary={summary} />;
+  return <VaultFigures summary={summary} sharpe={sharpe} />;
 }
