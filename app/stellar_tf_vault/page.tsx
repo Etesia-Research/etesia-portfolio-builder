@@ -58,7 +58,7 @@ const COUNT = ["No", "One", "Two", "Three", "Four"];
 const sleeves = [
   ...universe.map(asset => ({ ...asset, label: `${asset.symbol} · trend` })),
   { id: "ustry", label: "USTRY · reserve", color: "#1f5e4a" },
-  { id: "usdc", label: "USDC · settlement buffer", color: "#42799d" },
+  { id: "usdc", label: "USDC · settlement buffer + Blend lending", color: "#42799d" },
 ];
 const percent = (value: number | null | undefined) => value == null ? "—" : `${(value * 100).toFixed(2)}%`;
 const date = (value: string) => new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });

@@ -77,7 +77,7 @@ test("the release that opens mainnet deposits brings the factsheet universe to t
   assert.deepEqual(universe(after), ["XLM", "AQUA"]);
   assert.match(after, /Two selected assets\./);
   assert.doesNotMatch(after, /ETH|BTC|Ethereum|Bitcoin/);
-  for (const sleeve of ["XLM · trend", "AQUA · trend", "USTRY · reserve", "USDC · settlement buffer"]) assert.ok(after.includes(sleeve), sleeve);
+  for (const sleeve of ["XLM · trend", "AQUA · trend", "USTRY · reserve", "USDC · settlement buffer + Blend lending"]) assert.ok(after.includes(sleeve), sleeve);
   // The XLM buffer left the vault's targets (t3-map-v2): no row and no sentence for it, whatever the snapshot holds.
   for (const html of [before, after]) assert.ok(!html.includes("network fee") && !html.includes("XLM support"), html);
   // A211: the two long-only sentences are replaced at the same release.
