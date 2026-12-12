@@ -786,6 +786,17 @@ test("15b-M2: a figure read from events is given only when the indexed events re
   assert.equal(pnl({ status: "error", error: "timeout" }).vault.reason, "Not available: the summary view failed (timeout)");
 });
 
+test("D9-07: the range ends at the newest snapshot the indexed events reach, not one taken past them", () => {
+  const { lib } = chain();
+  // The indexer snapshots after reading its events: its newest snapshot can be a ledger past its cursor (201).
+  const ahead = { ledger: 201, captured_at: "2026-12-10T10:05:00+00:00", share_price_usdc: 1.02, tvl_usdc: 1600 };
+  const pnl = lib.vaultPnl({ ...INDEXED, history: view({ points: [...INDEXED.history.points, ahead] }) }, CTX);
+  near(pnl.perShare, 0.01, "per share");
+  near(pnl.vault, 20, "vault");
+  near(pnl.proceeds, 10, "proceeds");
+  near(pnl.openShort, 6.05, "open short");
+});
+
 test("15b-L5: a vault with no Blend pool has a short leg of zero; a pool not read yet is a reason", async () => {
   const { lib } = chain();
   const none = lib.vaultPnl(INDEXED, { ...CTX, pool: null });

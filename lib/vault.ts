@@ -290,8 +290,10 @@ export function supplyAccrual(holdings: Holding[] = [], events?: Indexed, nextLe
 }
 
 // D9-07: the PnL of revision-specification.md 13 over the indexed history window, from
-// L0, its first snapshot with a share price and an equity, to L1, its last. Each figure
-// carries its two ledgers, or why it is not available; none is a stand-in zero.
+// L0, its first snapshot with a share price and an equity, to L1, its last that the indexed
+// events reach (the indexer snapshots after reading events, so its newest snapshot is often
+// a ledger past them). Each figure carries its two ledgers, or why it is not available; none
+// is a stand-in zero.
 // - The share price is the indexer's: convert_to_assets of one whole share, cut to the 7
 //   decimals of USDC, where specification 13 reads 10^17 units at 12 decimals.
 // - Vault PnL = equity(L1) − equity(L0) − deposits + withdrawals, the `assets` of the
@@ -315,8 +317,11 @@ export function vaultPnl(indexed: Record<string, Indexed>, ctx: { vault: string;
   const { summary, history, allocations, flows, fills } = indexed;
   const noHistory = unusable("history", history);
   if (noHistory) return every(noHistory);
-  const points = (history.points as any[]).filter((p) => p.share_price_usdc != null && p.tvl_usdc != null && p.ledger != null);
-  if (points.length < 2) return every("fewer than two indexed snapshots with a share price and an equity");
+  const all = (history.points as any[]).filter((p) => p.share_price_usdc != null && p.tvl_usdc != null && p.ledger != null);
+  if (all.length < 2) return every("fewer than two indexed snapshots with a share price and an equity");
+  const next = summary?.indexer?.next_ledger;
+  const reached = next == null ? all : all.filter((p) => p.ledger < next);
+  const points = reached.length >= 2 ? reached : all;
   const [p0, p1] = [points[0], points.at(-1)];
   const [L0, L1] = [p0.ledger as number, p1.ledger as number];
   const at = (value: number): Figure => ({ ok: true, value, from: L0, to: L1 });
@@ -326,7 +331,6 @@ export function vaultPnl(indexed: Record<string, Indexed>, ctx: { vault: string;
   const units = (value: unknown) => BigInt(String(value));
   const usdcOf = (value: bigint) => Number(value) / 10 ** ctx.usdcDecimals;
   // How far the indexed events reach: every ledger after L0 up to L1, or why not.
-  const next = summary?.indexer?.next_ledger;
   const gap = (summary?.indexer?.gaps as { start_ledger: number; end_ledger: number }[] | undefined)?.find((g) => g.start_ledger <= L1 && g.end_ledger > L0);
   const unreached = unusable("summary", summary) ?? (next == null ? "the indexer has not recorded how far its events reach"
     : next <= L1 ? `the indexed events reach ledger ${next - 1}, before ledger ${L1}`
