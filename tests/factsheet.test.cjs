@@ -95,3 +95,11 @@ test("the release that opens mainnet deposits brings the factsheet universe to t
   // As released, mainnet deposits are on: the factsheet shows the launch list.
   assert.deepEqual(universe(renderToStaticMarkup(await pageWith(snapshot, report)())), ["XLM", "AQUA"]);
 });
+
+test("a negative XLM fraction is the short: labelled so and counted by its size", async () => {
+  const short = { ...snapshot, allocation_fractions: { xlm: -.2, aqua: .1, ustry: .4, usdc: .675, xlm_buffer: .025 } };
+  const html = renderToStaticMarkup(await pageWith(short, report)());
+  assert.ok(html.includes("XLM · short") && !html.includes("XLM · trend"), html);
+  assert.ok(html.includes("<strong>30.00%</strong><span>allocated to trend positions"), html);
+  assert.ok(html.includes("width:20%"), html);
+});

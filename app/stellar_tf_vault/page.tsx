@@ -73,7 +73,9 @@ export default async function VaultFactsheet() {
   const weights = valid ? snapshot.weights : null;
   const runId = report && /^[a-f0-9]{20}$/.test(report.run_id) ? report.run_id : null;
   const metric = (key: string) => typeof report?.metrics[key] === "number" ? report.metrics[key] as number : null;
-  const trendTotal = allocation ? universe.reduce((sum, asset) => sum + (allocation[asset.id] ?? 0), 0) : null;
+  // A negative XLM fraction is the short: it counts by its size and is labelled so.
+  const trendTotal = allocation ? universe.reduce((sum, asset) => sum + Math.abs(allocation[asset.id] ?? 0), 0) : null;
+  const label = (sleeve: { id: string; label: string }) => sleeve.id === "xlm" && (allocation?.xlm ?? 0) < 0 ? "XLM · short" : sleeve.label;
 
   return (
     <main className="factsheet">
@@ -139,8 +141,8 @@ export default async function VaultFactsheet() {
           <aside className="factsheet-composition" aria-label="Target portfolio composition">
             <div className="factsheet-kicker">Target portfolio composition</div>
             <div className="factsheet-exposure"><strong>{percent(trendTotal)}</strong><span>allocated to trend positions</span></div>
-            <div className="factsheet-stack" aria-hidden="true">{allocation && sleeves.map(sleeve => <span key={sleeve.id} style={{ width: `${(allocation[sleeve.id] ?? 0) * 100}%`, background: sleeve.color }} />)}</div>
-            <dl>{sleeves.map(sleeve => <div key={sleeve.id}><dt><span style={{ background: sleeve.color }} aria-hidden="true" />{sleeve.label}</dt><dd>{percent(allocation?.[sleeve.id])}</dd></div>)}</dl>
+            <div className="factsheet-stack" aria-hidden="true">{allocation && sleeves.map(sleeve => <span key={sleeve.id} style={{ width: `${Math.abs(allocation[sleeve.id] ?? 0) * 100}%`, background: sleeve.color }} />)}</div>
+            <dl>{sleeves.map(sleeve => <div key={sleeve.id}><dt><span style={{ background: sleeve.color }} aria-hidden="true" />{label(sleeve)}</dt><dd>{percent(allocation?.[sleeve.id])}</dd></div>)}</dl>
             <p className="factsheet-note">{snapshot ? `Decision: ${date(snapshot.decision_time)} · 01:00 UTC. ` : ""}Percentages of total hypothetical capital. Rounding may affect totals.</p>
           </aside>
         </div>
