@@ -370,10 +370,16 @@ export function ExecutionPanel({ net, owner, plan, states, open, earlier, prepEr
       <span>{record.action} · <a href={`${net.explorerUrl}/tx/${record.hash}`} target="_blank" rel="noreferrer">{record.hash}</a></span>
       <span className="data-note">{record.error ? `Status unavailable (${record.error}). ` : ''}A transaction signed earlier could still be included, so nothing can be signed until it resolves. <button className="btn ghost" disabled={running} onClick={() => onCheckOpen(record)}>Check status</button></span>
     </div>)}
-    {earlier.map(({ record, result }) => result.status === "SUCCESS"
-      ? <Receipt key={record.hash} net={net} label={`${record.action} (earlier allocation)`} receipt={result.receipt} />
-      : <p key={record.hash} className="data-note">Earlier transaction <a href={`${net.explorerUrl}/tx/${record.hash}`} target="_blank" rel="noreferrer">{record.hash}</a> ({record.action}) {result.status === "FAILED" ? "failed onchain; only the fee was charged" : result.status === "EXPIRED" ? "expired without being included" : "can no longer be included, but it is outside the RPC's retained history, so whether it executed is unknown; check it on the explorer"}.</p>)}
-    {repeats.length > 0 && <p role="alert" className="data-note" style={{ color: 'var(--warn)' }}>{repeats.length === 1 ? 'A transaction' : `${repeats.length} transactions`} of an earlier allocation executed or may have executed: {repeats.map(({ record }) => record.action).join(' · ')}. They are not deducted from this allocation, so running it executes its legs in full again. <button className="btn ghost" disabled={running} onClick={onAcknowledge}>Acknowledge and allow this run</button></p>}
+    {earlier.length > 0 && <div role="status" className="tx-receipt">
+      <strong>{net.label} transactions, not a simulation · earlier allocation</strong>
+      {earlier.map(({ record, result }) => result.status === "SUCCESS"
+        ? <div key={record.hash}>
+          <p>{record.action} · confirmed in ledger {result.receipt.ledger}{result.receipt.returned ? ` · contract returned ${result.receipt.returned}` : ''}.</p>
+          <p className="data-note">Hash <a href={`${net.explorerUrl}/tx/${record.hash}`} target="_blank" rel="noreferrer">{record.hash}</a></p>
+        </div>
+        : <p key={record.hash} className="data-note">Earlier transaction <a href={`${net.explorerUrl}/tx/${record.hash}`} target="_blank" rel="noreferrer">{record.hash}</a> ({record.action}) {result.status === "FAILED" ? "failed onchain; only the fee was charged" : result.status === "EXPIRED" ? "expired without being included" : "can no longer be included, but it is outside the RPC's retained history, so whether it executed is unknown; check it on the explorer"}.</p>)}
+      {repeats.length > 0 && <p><button className="btn ghost" disabled={running} onClick={onAcknowledge}>Acknowledge and allow new run</button></p>}
+    </div>}
     {plan && <>
       {plan.liquidity && <LiquidityStatus net={net} liquidity={plan.liquidity} />}
       <div className="execution-quote-list" data-table="rebalance">

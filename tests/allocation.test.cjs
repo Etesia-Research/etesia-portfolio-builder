@@ -435,10 +435,11 @@ test("after a reload, legs an earlier allocation executed (or may have) block th
   assert.equal(store.list(OWNER).length, 2); // both stay until acknowledged
   let html = render({ plan: prepared.plan, states: {}, earlier: prepared.earlier });
   assert.ok(runButton(html)[1], "run disabled until acknowledged");
-  assert.ok(html.includes("USDC → XLM swap (earlier allocation)") && html.includes("whether it executed is unknown"));
-  assert.ok(html.includes("They are not deducted from this allocation, so running it executes its legs in full again") && html.includes("Acknowledge and allow this run"));
+  assert.ok(html.includes("earlier allocation") && html.includes("USDC → XLM swap · confirmed in ledger 60 · contract returned 13 XLM") && html.includes("whether it executed is unknown"));
+  assert.equal(html.split('class="tx-receipt"').length - 1, 1, "one box for the earlier allocation");
+  assert.ok(html.includes("Acknowledge and allow new run") && !html.includes("They are not deducted from this allocation"));
   html = render({ plan: prepared.plan, states: {}, earlier: prepared.earlier.map(e => ({ ...e, acknowledged: true })) });
-  assert.ok(!runButton(html)[1] && html.includes("(earlier allocation)"));
+  assert.ok(!runButton(html)[1] && html.includes("earlier allocation") && !html.includes("Acknowledge and allow new run"));
   // In this run, an unknown leg resolved outside the RPC history is not signed again and does not block.
   assert.equal(panel.checkedState({ status: "OUTSIDE_HISTORY" }, old).status, "untracked");
 });
