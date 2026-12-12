@@ -683,6 +683,8 @@
     border: 1px solid var(--rule);
     margin-top: 18px;
   }
+  /* Before the cards load, the frame only: the gap colour would fill the whole box. */
+  .coin-grid:empty { background: transparent; }
   .coin-card {
     background: var(--paper);
     padding: 18px 18px 16px;
