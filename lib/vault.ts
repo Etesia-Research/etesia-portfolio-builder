@@ -568,7 +568,7 @@ export function vaultClient(net: VaultNetworkConfig) {
       return await metrics();
     } catch (err) {
       const failed = { ok: false as const, reason: `Not available: ${vaultError(err)}` };
-      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, lent: failed, debts: failed, short: failed, health: failed, pool: undefined, poolAssets: undefined };
+      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, lent: failed, debts: failed, short: failed, health: failed, pool: undefined };
     }
   }
   async function metrics() {
@@ -603,10 +603,8 @@ export function vaultClient(net: VaultNetworkConfig) {
       short = { ...short, value: { ...short.value, valueReason, ...(!valueReason && mark.ok
         ? { value: mulDiv(short.value.amount, mark.value.price, BigInt(10) ** BigInt(xlm.decimals) * BigInt(100000), true), markLedger: mark.ledger } : {}) } };
     }
-    // The vault's Blend pool: null when it has none, undefined when config() was not read; and the
-    // assets it holds in the pool, the only ones whose Blend figures in holdings() are read from it (pricing.rs holdings()).
-    return { nav, pps, supply, holdings, collateral, lent, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : undefined,
-      poolAssets: config.ok ? config.value.pool_assets as string[] : undefined };
+    // The vault's Blend pool: null when it has none, undefined when config() was not read.
+    return { nav, pps, supply, holdings, collateral, lent, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : undefined };
   }
 
   // The pool's reads behind blendHealth: positions, reserves, the oracle the pool names, and its prices.
@@ -715,11 +713,21 @@ export function vaultClient(net: VaultNetworkConfig) {
   // An order's weights in words: a negative XLM weight is a short (D9-05).
   const weightsLabel = (assets: string[], weights: (number | string)[]) =>
     assets.map((asset, i) => `${assetSymbol(asset)} ${Number(weights[i]) / 100}%`).join(" · ");
-  // A fill's Blend legs and its equity, in words.
-  const fillLabel = (f: { kind: string; nonce: number; equity_before: number | string; equity_after: number | string; legs: { request: string; asset: string; amount: number | string }[] }) => {
-    const decimals = (asset: string) => Object.values(net.assets).find((a) => a.address === asset)?.decimals ?? 7;
-    const legs = f.legs.map((l) => `Blend ${l.request} ${fromUnits(BigInt(String(l.amount)), decimals(l.asset))} ${assetSymbol(l.asset)}`).join(" · ");
-    return `nonce ${f.nonce} · equity ${fromUnits(BigInt(String(f.equity_before)), net.usdc.decimals)} → ${fromUnits(BigInt(String(f.equity_after)), net.usdc.decimals)} USDC${legs ? ` · ${legs}` : ""}`;
+  // A fill in words: what the vault swapped (its transfers with anyone but its Blend pool, summed by
+  // asset), its Blend legs, and its equity before and after with the change between them.
+  const fillLabel = (f: { equity_before: number | string; equity_after: number | string; legs: { request: string; asset: string; amount: number | string }[];
+    transfers: { asset: string; sender: string; receiver: string; amount: number | string }[] }, pool?: string | null) => {
+    const amount = (asset: string, units: bigint) => `${fromUnits(units, Object.values(net.assets).find((a) => a.address === asset)?.decimals ?? 7)} ${assetSymbol(asset)}`;
+    // Until the pool is read, the transfers of a fill with Blend legs cannot be told from its swaps.
+    const swaps = pool === undefined && f.legs.length ? [] : f.transfers.filter((t) => t.sender !== pool && t.receiver !== pool);
+    const moved = (out: boolean) => {
+      const sums = new Map<string, bigint>();
+      for (const t of swaps) if ((out ? t.sender : t.receiver) === net.vault) sums.set(t.asset, (sums.get(t.asset) ?? ZERO) + BigInt(String(t.amount)));
+      return [...sums].map(([asset, units]) => amount(asset, units)).join(" + ");
+    };
+    const [before, after] = [BigInt(String(f.equity_before)), BigInt(String(f.equity_after))];
+    return [...(swaps.length ? [`swapped ${moved(true)} for ${moved(false)}`] : []), ...f.legs.map((l) => `Blend ${l.request} ${amount(l.asset, BigInt(String(l.amount)))}`),
+      `vault equity ${fromUnits(before, net.usdc.decimals)} → ${fromUnits(after, net.usdc.decimals)} USDC (${after < before ? "" : "+"}${fromUnits(after - before, net.usdc.decimals)})`].join(" · ");
   };
 
   // The most the target lets the vault lend on Blend, as execution.rs yield_limit: yield_bps of the

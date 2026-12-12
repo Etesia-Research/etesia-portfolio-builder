@@ -5,7 +5,7 @@ import useStellarWalletStore from "@/stores/useStellarWalletStore";
 import { initWalletKit, connectWallet, disconnectWallet } from "@/components/stellar/walletKit";
 import NetworkSwitch from "@/components/NetworkSwitch";
 import SharesInWallet from "@/components/SharesInWallet";
-import { AuditWarning, ContractStatus, LiveMetrics, chainLink, positionTitle, positionUrl } from "@/components/VaultLive";
+import { AuditWarning, ContractStatus, LiveMetrics } from "@/components/VaultLive";
 import { builderHref, depositsOpen, findVault, vaultHref } from "@/lib/vaults";
 import { INDEXED_LIMIT, METRICS_REFRESH_SECONDS, SHARE_DECIMALS, auditWarningShown, freshness, fromUnits, minBound, maxBound, sample, supplyAccrual, toUnits, vaultClient, vaultPnl } from "@/lib/vault";
 
@@ -121,7 +121,7 @@ export function VaultMetrics({ indexed, client }) {
 }
 
 // D5-06: vault views from the indexer (D5-05 routes), each labelled fresh, stale, missing or unavailable.
-export function IndexedVault({ indexed, client, pool, poolAssets }) {
+export function IndexedVault({ indexed, client, pool }) {
   const { net, eventDetail, targetLabel, weightsLabel, fillLabel } = client;
   const { summary, history, allocations, performance, events, orders, fills } = indexed;
   return <section className="execution-routes">
@@ -155,7 +155,7 @@ export function IndexedVault({ indexed, client, pool, poolAssets }) {
           <caption>Holdings at {when(latest.captured_at)} · ledger {latest.ledger ?? '—'} · amount = spot + Blend supply + collateral − debt</caption>
           <thead><tr><th scope="col">Asset</th><th scope="col">Amount</th><th scope="col">Blend supply</th><th scope="col">Value · USDC</th><th scope="col">Weight</th></tr></thead>
           <tbody>{latest.assets.map(a => <tr key={a.asset}><th scope="row">{a.symbol}</th><td>{num(a.amount)}</td>
-            <td>{chainLink(num(a.supply), poolAssets?.includes(a.asset) ? positionUrl(net, pool, latest.assets) : null, `${positionTitle('supply', a.symbol, Object.values(net.assets).find(b => b.address === a.asset)?.decimals ?? 7)} The page shows the current entry; this row is of ledger ${latest.ledger ?? '—'}.`)}</td>
+            <td>{num(a.supply)}</td>
             <td>{num(a.value_usdc)}</td><td>{pct(a.fraction)}</td></tr>)}</tbody>
         </table></div> : <p className="data-note" style={{ color: 'var(--warn)' }}>Missing · holdings() failed in every snapshot of this window.</p>}
         {latest && <div className="alloc-table"><table className="performance-table">
@@ -189,11 +189,12 @@ export function IndexedVault({ indexed, client, pool, poolAssets }) {
         <td>{txLink(o.tx_hash, net)}</td><td>{o.fills.length ? o.fills.map(hash => <span key={hash}>{txLink(hash, net)} </span>) : 'None'}</td></tr>)}</tbody>
     </table></div>}</Panel>
     <p role="status" className="data-note" style={statusColor(fills)}>{freshness(fills)}</p>
-    {usable(fills) && shown(() => <div className="alloc-table"><table className="performance-table">
+    {usable(fills) && shown(() => <><div className="alloc-table"><table className="performance-table">
       <caption>Execute and unwind receipts (fills) · newest {Math.min(10, fills.fills.length)} of {fills.fills.length}</caption>
       <thead><tr><th scope="col">Time</th><th scope="col">Fill</th><th scope="col">Detail</th><th scope="col">Tx</th></tr></thead>
-      <tbody>{fills.fills.slice(-10).reverse().map(f => <tr key={f.id}><th scope="row">{when(f.closed_at)}</th><td>{f.kind}</td><td>{fillLabel(f)}</td><td>{txLink(f.tx_hash, net)}</td></tr>)}</tbody>
-    </table></div>)}
+      <tbody>{fills.fills.slice(-10).reverse().map(f => <tr key={f.id}><th scope="row">{when(f.closed_at)}</th><td>{`${f.kind} · nonce ${f.nonce}`}</td><td>{fillLabel(f, pool)}</td><td>{txLink(f.tx_hash, net)}</td></tr>)}</tbody>
+    </table></div>
+    <p className="data-note">A fill is one keeper transaction that traded for the vault. An execute moves the holdings toward the published target (an order above); an unwind only reduces the vault's Blend debt, collateral or supply. The nonce numbers these transactions in order, from 0. Vault equity is the vault's net value in USDC at its price marks just before and just after the transaction; the change in brackets is what its trades cost or gained against those marks.</p></>)}
 
     <Panel title="Rebalance and Blend-yield events" view={events}>{() => events.events.length === 0 ? <p className="data-note">No rebalance or yield events indexed yet.</p> : <div className="alloc-table"><table className="performance-table">
       <caption>Newest {Math.min(20, events.events.length)} of the latest {events.events.length} returned ({events.kinds.join(', ')})</caption>
@@ -495,7 +496,7 @@ export default function VaultDesk({ slug, network }) {
 
     {/* The detailed indexed views come after the deposit desk, so the deposit is reached directly. */}
     <div className="section-bar" style={{ marginTop: 36 }}><span className="num-mark">{!(connected && address) ? '03' : receipts.length ? '07' : '06'}</span><h2>Vault — indexed history and events</h2><span className="meta">Indexer · flagship vault</span></div>
-    <Contained data={indexed}><IndexedVault indexed={indexed} client={client} pool={live.metrics?.pool} poolAssets={live.metrics?.poolAssets} /></Contained>
+    <Contained data={indexed}><IndexedVault indexed={indexed} client={client} pool={live.metrics?.pool} /></Contained>
     <footer className="data-footer"><span>ETESIA RESEARCH</span><span>{net.label} · vault {net.vault} · position values read from the contract · vault metrics from the indexer, labelled by freshness</span></footer>
   </div>;
 }
