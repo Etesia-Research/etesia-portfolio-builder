@@ -41,7 +41,7 @@ function failingEvent(contract, code) {
 // sendTransaction and getTransaction outcomes (a function is thrown),
 // `horizon` stubs Horizon.Server, and `api` is the sequence of the Builder
 // Soroswap route's answers ({ status, body, headers }, or a function of the request).
-function harness({ views = {}, sends = [], polls = [{ status: "SUCCESS", ledger: 77, returnValue: i128(5) }], horizon = {}, gets = [], api = [] } = {}, config = TESTNET) {
+function harness({ views = {}, sends = [], polls = [{ status: "SUCCESS", ledger: 77, returnValue: i128(5) }], horizon = {}, gets = [], api = [], feeP90 = "100" } = {}, config = TESTNET) {
   const calls = { contract: [], signed: 0, sent: 0, prepared: 0, polled: [], hashes: [], passphrases: [], networks: [], api: [], waits: [], signedXdr: [] };
   const next = (queue, fallback) => {
     const outcome = queue.length ? queue.shift() : fallback;
@@ -62,6 +62,7 @@ function harness({ views = {}, sends = [], polls = [{ status: "SUCCESS", ledger:
       if (value?.revert) return { latestLedger: 70, error: value.revert };
       return { latestLedger: 70, result: { retval: typeof value === "number" ? i128(value) : value } };
     }
+    async getFeeStats() { return { sorobanInclusionFee: { p90: feeP90 } }; }
     async getAccount(address) { return new sdk.Account(address, "1"); }
     async prepareTransaction(tx) { calls.prepared++; return tx; }
     async sendTransaction(tx) {
@@ -132,6 +133,16 @@ test("deposit bounds min_shares by the preview and signs a deposit_bounded call"
   assert.equal(h.calls.signed, 1);
   assert.deepEqual(h.calls.polled, [330]);
   assert.deepEqual(receipt, { action: "Deposit 10 USDC", hash: h.calls.hashes[0], ledger: 77, returned: "0.000000000005 shares" });
+});
+
+test("a vault call bids the network's p90 Soroban inclusion fee, never below 100 stroops", async () => {
+  const fees = async (p90) => {
+    const h = harness({ views: { preview_deposit: () => 1000000 }, feeP90: p90 });
+    await h.vault.deposit(OWNER, "10");
+    return sdk.TransactionBuilder.fromXDR(h.calls.signedXdr[0], TESTNET.passphrase).fee;
+  };
+  assert.equal(await fees("200"), "200");
+  assert.equal(await fees("50"), "100");
 });
 
 test("partial withdraw caps max_shares and full exit redeems the whole balance, each reporting its signed envelope", async () => {

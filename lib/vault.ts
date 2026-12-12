@@ -400,6 +400,13 @@ const signedOf = (tx: Transaction): Signed => ({ hash: txHash(tx), maxTime: Numb
 const unknownOutcome = (signed: Signed, why: string) =>
   Object.assign(new Error(`Transaction ${signed.hash} ${why}. Its outcome is unknown; check the explorer before retrying.`), { unknown: signed });
 
+// The inclusion fee bid for a vault call: the network's recent p90 Soroban
+// inclusion fee, never below BASE_FEE, so a call is not passed over in surge pricing.
+export function inclusionFee(stats: { sorobanInclusionFee: { p90: string } }): string {
+  const p90 = BigInt(stats.sorobanInclusionFee.p90);
+  return String(p90 > BigInt(BASE_FEE) ? p90 : BigInt(BASE_FEE));
+}
+
 // A resource, footprint or refundable-fee failure is fixed by simulating
 // again, so the transaction is re-prepared (a swap re-quoted and rebuilt) and
 // re-signed once.
@@ -451,8 +458,8 @@ export function vaultClient(net: VaultNetworkConfig) {
     return (message.split("\n")[0] || "Unknown error.");
   }
 
-  function buildCall(source: Account, fn: string, args: xdr.ScVal[], contract = vault): Transaction {
-    return new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: net.passphrase })
+  function buildCall(source: Account, fn: string, args: xdr.ScVal[], contract = vault, fee = BASE_FEE): Transaction {
+    return new TransactionBuilder(source, { fee, networkPassphrase: net.passphrase })
       .addOperation(contract.call(fn, ...args))
       .setTimeout(DEADLINE_SECONDS)
       .build();
@@ -792,7 +799,8 @@ export function vaultClient(net: VaultNetworkConfig) {
   // the call's arguments for each attempt, so a re-simulated retry carries a
   // fresh deadline; its minimum stays the bound shown before signing.
   async function invoke(owner: string, action: string, contract: Contract, fn: string, args: () => xdr.ScVal[], returns: Returned, onSigned?: OnSigned, retried = false): Promise<Receipt> {
-    const prepared = await server.prepareTransaction(buildCall(await server.getAccount(owner), fn, args(), contract));
+    const fee = inclusionFee(await server.getFeeStats());
+    const prepared = await server.prepareTransaction(buildCall(await server.getAccount(owner), fn, args(), contract, fee));
     return submit(prepared, action, returns, DEADLINE_SECONDS, onSigned,
       retried ? null : () => invoke(owner, action, contract, fn, args, returns, onSigned, true));
   }
