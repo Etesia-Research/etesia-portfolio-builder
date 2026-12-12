@@ -568,7 +568,7 @@ export function vaultClient(net: VaultNetworkConfig) {
       return await metrics();
     } catch (err) {
       const failed = { ok: false as const, reason: `Not available: ${vaultError(err)}` };
-      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, lent: failed, debts: failed, short: failed, health: failed, pool: undefined };
+      return { nav: failed, pps: failed, supply: failed, holdings: failed, collateral: failed, lent: failed, debts: failed, short: failed, health: failed, pool: undefined, poolAssets: undefined };
     }
   }
   async function metrics() {
@@ -603,8 +603,10 @@ export function vaultClient(net: VaultNetworkConfig) {
       short = { ...short, value: { ...short.value, valueReason, ...(!valueReason && mark.ok
         ? { value: mulDiv(short.value.amount, mark.value.price, BigInt(10) ** BigInt(xlm.decimals) * BigInt(100000), true), markLedger: mark.ledger } : {}) } };
     }
-    // The vault's Blend pool: null when it has none, undefined when config() was not read.
-    return { nav, pps, supply, holdings, collateral, lent, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : undefined };
+    // The vault's Blend pool: null when it has none, undefined when config() was not read; and the
+    // assets it holds in the pool, the only ones whose Blend figures in holdings() are read from it (pricing.rs holdings()).
+    return { nav, pps, supply, holdings, collateral, lent, debts, short, health: await readHealth(config), pool: config.ok ? (config.value.pool as string | null) ?? null : undefined,
+      poolAssets: config.ok ? config.value.pool_assets as string[] : undefined };
   }
 
   // The pool's reads behind blendHealth: positions, reserves, the oracle the pool names, and its prices.

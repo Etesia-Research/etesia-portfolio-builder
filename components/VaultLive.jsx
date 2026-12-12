@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Address, hash, xdr } from "@stellar/stellar-sdk";
 import { AUDIT_WARNING, DEPOSITOR_NOTICE, METRICS_REFRESH_SECONDS, PPS_DECIMALS, SHARE_DECIMALS, auditWarningShown, fromUnits } from "@/lib/vault";
 
 // The vault page's live chain reads (D7-24): metrics, each with the ledger it
@@ -6,6 +7,27 @@ import { AUDIT_WARNING, DEPOSITOR_NOTICE, METRICS_REFRESH_SECONDS, PPS_DECIMALS,
 // deployed code does not have, is shown as not available with its reason, never as zero.
 
 const contractLink = (id, net) => <a href={`${net.explorerUrl}/contract/${id}`} target="_blank" rel="noreferrer" style={{ overflowWrap: 'anywhere' }}>{id}</a>;
+
+// A figure that links to the public page showing it on chain; without a page, the figure alone.
+export const chainLink = (text, href, title) => href ? <a href={href} target="_blank" rel="noopener noreferrer" title={title}>{text}</a> : text;
+// The vault's spot balances: its contract page on the explorer, under Contract balances.
+export const spotTitle = (symbol) => `Opens the vault's contract on Stellar Expert: this balance is the ${symbol} line under Contract balances. An asset the vault does not hold has no line.`;
+// The vault's Blend position (supply, collateral and liabilities maps): the pool's storage on the
+// explorer from the cursor of the vault's Positions entry, so that entry is the first row. The
+// cursor is the explorer's paging key, the entry's keyHash (base64 of sha256 of its LedgerKey XDR)
+// without its trailing "=", which sorts just before the entry. Only while a holdings row has a
+// supply, collateral or debt: get_positions cannot tell a missing entry from an empty one, and
+// from a missing entry's cursor the first row would be another address's.
+export function positionUrl(net, pool, rows) {
+  if (!pool || !rows?.some((h) => [h.supply, h.collateral, h.debt].some((v) => v > 0))) return null;
+  const key = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(pool).toScAddress(),
+    key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Positions'), new Address(net.vault).toScVal()]), durability: xdr.ContractDataDurability.fromName('persistent') }));
+  const cursor = btoa(String.fromCharCode(...hash(key.toXDR()))).slice(0, -1);
+  return `${net.explorerUrl}/contract/${pool}/storage?cursor=${encodeURIComponent(cursor)}`;
+}
+export const positionTitle = (map, symbol, decimals) => `Opens the Blend pool's storage on Stellar Expert at the vault's Positions entry (first row). Its ${map} map holds the vault's ${map === 'liabilities'
+  ? `debt tokens for ${symbol}, ${decimals} decimals; times the reserve's d_rate (the pool's ResData entry for ${symbol}, 12 decimals) they give the ${symbol} shown here. An empty map is no debt.`
+  : `pool tokens for ${symbol}, ${decimals} decimals; times the reserve's b_rate (the pool's ResData entry for ${symbol}, 12 decimals) they give the ${symbol} shown here.`}`;
 
 // A figure's age: the time since the page received its read, which was made at the latest ledger.
 function Age({ at }) {
@@ -30,9 +52,10 @@ function ledgerNote(read, common) {
 const shown = (read, show) => !read ? 'Reading the chain…' : read.ok ? show(read.value) : read.reason;
 
 // One figure: its label, its value or why it is not available, and its source.
-function Tile({ label, read, show, source, common, wide }) {
+function Tile({ label, read, show, source, common, wide, link }) {
   return <div data-metric={label} style={wide ? { gridColumn: '1 / -1' } : undefined}>
     <dt>{label}</dt><dd>{shown(read, show)}</dd><dd className="data-note">{source}{ledgerNote(read, common)}</dd>
+    {link && <dd className="data-note">{link}</dd>}
   </div>;
 }
 
@@ -55,24 +78,31 @@ export function LiveMetrics({ metrics, net, assetSymbol, readAt }) {
   const usdc = (value) => `${fromUnits(value, net.usdc.decimals)} USDC`;
   const common = commonLedger([m.nav, m.pps, m.supply, m.holdings, m.collateral, m.lent, m.debts, m.short, m.health]);
   const tile = (props) => <Tile common={common} {...props} />;
+  // Each figure links to the public page showing it on chain: a spot balance to the vault's
+  // contract page, a Blend figure of an asset the vault holds in the pool to its position in the pool's storage.
+  const position = positionUrl(net, m.pool, m.holdings?.ok ? m.holdings.value : null);
+  const spot = (asset, text) => chainLink(text, `${net.explorerUrl}/contract/${net.vault}`, spotTitle(assetSymbol(asset)));
+  const blend = (map, asset, text) => chainLink(text, m.poolAssets?.includes(asset) ? position : null, positionTitle(map, assetSymbol(asset), decimalsOf(asset)));
+  const xlm = net.assets.XLM?.address;
   return <section className="vault-metrics" aria-label={`Live vault metrics, ${net.label}`}>
     <Heading title="Live metrics" net={net} what="contracts" common={common} readAt={readAt} />
     <dl>
       {tile({ label: "NAV", read: m.nav, show: usdc, source: "total_assets()" })}
       {tile({ label: "Share price", read: m.pps, show: (v) => `${fromUnits(v, PPS_DECIMALS)} USDC`, source: "convert_to_assets(one share), after pending fees" })}
       {tile({ label: "Share supply", read: m.supply, show: (v) => `${fromUnits(v, SHARE_DECIMALS)} shares`, source: "total_supply()" })}
-      {tile({ label: "Collateral", read: m.collateral, show: usdc, source: "USDC collateral in the Blend pool, holdings()" })}
+      {tile({ label: "Collateral", read: m.collateral, show: (v) => blend('collateral', net.usdc.contract, usdc(v)), source: "USDC collateral in the Blend pool, holdings()" })}
       {tile({ label: "USDC lent on Blend", read: m.lent, source: "USDC supplied to the Blend pool for yield, holdings(); not in the vault's liquid USDC until the keeper recalls it",
-        show: (v) => `${usdc(v)}${m.nav?.ok && m.nav.value > BigInt(0) ? ` · ${(Number(v * BigInt(10000) / m.nav.value) / 100).toFixed(2)}% of NAV` : ''}` })}
-      {tile({ label: "Debt", read: m.debts, show: (list) => list.length ? list.map((d) => amount(d.asset, d.amount)).join(' · ') : 'None', source: "debt in the Blend pool, holdings()" })}
+        link: m.lent?.ok && position && "Click the figure to check it on chain: the Blend pool's storage holds it in pool tokens, which times the pool's b_rate for USDC give this figure.",
+        show: (v) => <>{blend('supply', net.usdc.contract, usdc(v))}{m.nav?.ok && m.nav.value > BigInt(0) ? ` · ${(Number(v * BigInt(10000) / m.nav.value) / 100).toFixed(2)}% of NAV` : ''}</> })}
+      {tile({ label: "Debt", read: m.debts, show: (list) => list.length ? list.map((d, i) => <span key={d.asset}>{i ? ' · ' : ''}{blend('liabilities', d.asset, amount(d.asset, d.amount))}</span>) : blend('liabilities', xlm, 'None'), source: "debt in the Blend pool, holdings()" })}
       {tile({ label: "Short size", read: m.short, source: "XLM debt, holdings(); valued at the pricing contract's mark",
-        show: (s) => s.amount === BigInt(0) ? 'No short open' : `${fromUnits(s.amount, net.assets.XLM?.decimals ?? 7)} XLM${s.value != null ? ` ≈ ${usdc(s.value)} (mark at ledger ${s.markLedger})` : s.valueReason ? ` · USDC value ${s.valueReason}` : ''}` })}
+        show: (s) => s.amount === BigInt(0) ? blend('liabilities', xlm, 'No short open') : <>{blend('liabilities', xlm, `${fromUnits(s.amount, net.assets.XLM?.decimals ?? 7)} XLM`)}{s.value != null ? ` ≈ ${usdc(s.value)} (mark at ledger ${s.markLedger})` : s.valueReason ? ` · USDC value ${s.valueReason}` : ''}</> })}
       {tile({ label: "Health factor", read: m.health, source: "effective collateral ÷ effective debt on the Blend pool's oracle",
         show: (h) => h === 'no-debt' ? 'No debt open' : h.debt <= BigInt(0) ? 'Not available: no debt to divide by'
           : `${(Number(h.collateral * BigInt(10000) / h.debt) / 10000).toFixed(4)} · floor ${(h.floorBps / 10000).toFixed(4)}` })}
       {tile({ label: "Holdings", read: m.holdings, source: "holdings()", wide: true,
         show: (list) => <table className="holdings-table"><thead><tr><th scope="col">Asset</th><th scope="col">Spot</th><th scope="col">Blend supply</th><th scope="col">Collateral</th><th scope="col">Debt</th></tr></thead>
-          <tbody>{list.map((h) => <tr key={h.asset}><th scope="row">{assetSymbol(h.asset)}</th><td>{units(h.asset, h.spot)}</td><td>{units(h.asset, h.supply)}</td><td>{units(h.asset, h.collateral)}</td><td>{units(h.asset, h.debt)}</td></tr>)}</tbody></table> })}
+          <tbody>{list.map((h) => <tr key={h.asset}><th scope="row">{assetSymbol(h.asset)}</th><td>{spot(h.asset, units(h.asset, h.spot))}</td><td>{blend('supply', h.asset, units(h.asset, h.supply))}</td><td>{blend('collateral', h.asset, units(h.asset, h.collateral))}</td><td>{blend('liabilities', h.asset, units(h.asset, h.debt))}</td></tr>)}</tbody></table> })}
     </dl>
   </section>;
 }

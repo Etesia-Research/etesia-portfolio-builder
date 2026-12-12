@@ -209,6 +209,25 @@ test("indexed panels show each view's values with its status, and stale, missing
   assert.ok(current.includes("Holdings at 2026-11-11 12:50 UTC") && !current.includes("showing the last successful snapshot"));
 });
 
+test("the allocation history's Blend supply cells of the vault's pool assets link to its Positions entry in the pool's storage; the amount, a sum, links nowhere", () => {
+  const { IndexedVault } = component();
+  const client = vaultLib();
+  const POOL = sdk.StrKey.encodeContract(Buffer.alloc(32, 11));
+  const key = sdk.xdr.LedgerKey.contractData(new sdk.xdr.LedgerKeyContractData({ contract: new sdk.Address(POOL).toScAddress(),
+    key: sdk.xdr.ScVal.scvVec([sdk.xdr.ScVal.scvSymbol("Positions"), new sdk.Address(TESTNET.vault).toScVal()]), durability: sdk.xdr.ContractDataDurability.fromName("persistent") }));
+  const position = `${TESTNET.explorerUrl}/contract/${POOL}/storage?cursor=${encodeURIComponent(require("node:crypto").createHash("sha256").update(key.toXDR()).digest("base64").replace(/=$/, ""))}`;
+  const links = (pool, indexed = fixtures, poolAssets = [USDC, XLM]) => [...renderToStaticMarkup(React.createElement(IndexedVault, { indexed, client, pool, poolAssets }))
+    .matchAll(/<td><a href="([^"]*)" target="_blank" rel="noopener noreferrer" title="([^"]*)">(.*?)<\/a><\/td>/g)].map(([, href, title, text]) => ({ href, title: title.replace(/&#x27;/g, "'"), text }));
+  // The latest successful snapshot: USDC 800 + 100.0123 supplied, XLM 500; a zero supply is linked too.
+  assert.deepEqual(links(POOL).map(({ href, text }) => [href, text]), [[position, "100.0123"], [position, "0"]]);
+  assert.equal(links(POOL)[0].title, "Opens the Blend pool's storage on Stellar Expert at the vault's Positions entry (first row). Its supply map holds the vault's pool tokens for USDC, 7 decimals; times the reserve's b_rate (the pool's ResData entry for USDC, 12 decimals) they give the USDC shown here. The page shows the current entry; this row is of ledger 5679990.");
+  // An asset the vault does not hold in the pool has no Blend figure read from it: no link.
+  assert.deepEqual(links(POOL, fixtures, [USDC]).map(({ text }) => text), ["100.0123"]);
+  // No pool, the pool not read, or no supply, collateral or debt in the snapshot: no link.
+  const empty = { ...fixtures, allocations: { ...fixtures.allocations, holdings: fixtures.allocations.holdings.slice(0, 1) } };
+  for (const [pool, indexed] of [[null], [undefined], [POOL, empty]]) assert.deepEqual(links(pool, indexed), []);
+});
+
 test("the indexed position sits next to the contract read and says whether the shares match", () => {
   const { IndexedPosition } = component();
   const render = (props) => renderToStaticMarkup(React.createElement(IndexedPosition, props));

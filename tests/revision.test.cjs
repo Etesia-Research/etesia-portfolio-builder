@@ -80,6 +80,15 @@ function chain({ views = {}, code = {}, net = TESTNET, quant = async () => ({}),
 }
 const live = (lib) => load("components/VaultLive.jsx", { "@/lib/vault": lib });
 const textOf = (html) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+// The links of a rendered panel: href, title and text of each anchor.
+const anchors = (html) => [...html.matchAll(/<a href="([^"]*)" target="_blank" rel="noopener noreferrer" title="([^"]*)">(.*?)<\/a>/g)].map(([, href, title, text]) => ({ href, title: textOf(title), text }));
+// The explorer's storage page of the pool from the vault's Positions entry, the cursor
+// computed here with Node's sha256: the entry's keyHash without its trailing "=".
+function positionHref(net, pool) {
+  const key = sdk.xdr.LedgerKey.contractData(new sdk.xdr.LedgerKeyContractData({ contract: new sdk.Address(pool).toScAddress(),
+    key: sdk.xdr.ScVal.scvVec([sdk.xdr.ScVal.scvSymbol("Positions"), new sdk.Address(net.vault).toScVal()]), durability: sdk.xdr.ContractDataDurability.fromName("persistent") }));
+  return `${net.explorerUrl}/contract/${pool}/storage?cursor=${encodeURIComponent(require("node:crypto").createHash("sha256").update(key.toXDR()).digest("base64").replace(/=$/, ""))}`;
+}
 
 // The schema-1 testnet vault as read at ledger 6176613: unlocked, no adapter.
 const schema1 = {
@@ -207,11 +216,23 @@ test("live metrics: NAV, share price, supply, holdings, collateral, debt, short 
   assert.ok(html.includes("Share price 1.002 USDC convert_to_assets(one share), after pending fees · ledger 102"));
   assert.ok(html.includes("Share supply 24950.099800399201 shares total_supply() · ledger 103"));
   assert.ok(html.includes("Collateral 10000 USDC USDC collateral in the Blend pool, holdings() USDC lent on Blend"));
-  assert.ok(html.includes("USDC lent on Blend 0 USDC · 0.00% of NAV USDC supplied to the Blend pool for yield, holdings(); not in the vault's liquid USDC until the keeper recalls it Debt"), html);
+  assert.ok(html.includes("USDC lent on Blend 0 USDC · 0.00% of NAV USDC supplied to the Blend pool for yield, holdings(); not in the vault's liquid USDC until the keeper recalls it Click the figure to check it on chain: the Blend pool's storage holds it in pool tokens, which times the pool's b_rate for USDC give this figure. Debt"), html);
   assert.ok(html.includes("Debt 72200 XLM debt in the Blend pool, holdings() Short size"));
   assert.ok(html.includes("Short size 72200 XLM ≈ 7220 USDC (mark at ledger 106)"));
   assert.ok(html.includes("Health factor 1.2500 · floor 1.1000 effective collateral ÷ effective debt on the Blend pool's oracle · ledgers 107–109"), html);
   assert.ok(html.includes("Holdings Asset Spot Blend supply Collateral Debt USDC 500 0 10000 0 XLM 0 0 0 72200 holdings()"), html);
+  // Every figure read from the vault's holdings links to the page that shows it on chain: a spot
+  // balance to the vault's contract page, a Blend figure (the debt and the short included) to the
+  // vault's Positions entry in the pool's storage; a zero is linked like any other value.
+  const raw = renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: m, net: TESTNET, assetSymbol: client.assetSymbol }));
+  const [vaultPage, position] = [`${TESTNET.explorerUrl}/contract/${TESTNET.vault}`, positionHref(TESTNET, POOL)];
+  assert.deepEqual(anchors(raw).map(({ href, text }) => [href === position ? "position" : href === vaultPage ? "vault" : href, text]), [
+    ["position", "10000 USDC"], ["position", "0 USDC"], ["position", "72200 XLM"], ["position", "72200 XLM"],
+    ["vault", "500"], ["position", "0"], ["position", "10000"], ["position", "0"], ["vault", "0"], ["position", "0"], ["position", "0"], ["position", "72200"]]);
+  const titles = anchors(raw).map((a) => a.title);
+  assert.equal(titles[0], "Opens the Blend pool's storage on Stellar Expert at the vault's Positions entry (first row). Its collateral map holds the vault's pool tokens for USDC, 7 decimals; times the reserve's b_rate (the pool's ResData entry for USDC, 12 decimals) they give the USDC shown here.");
+  assert.equal(titles[2], "Opens the Blend pool's storage on Stellar Expert at the vault's Positions entry (first row). Its liabilities map holds the vault's debt tokens for XLM, 7 decimals; times the reserve's d_rate (the pool's ResData entry for XLM, 12 decimals) they give the XLM shown here. An empty map is no debt.");
+  assert.equal(titles[4], "Opens the vault's contract on Stellar Expert: this balance is the USDC line under Contract balances. An asset the vault does not hold has no line.");
 });
 
 test("with no debt open, the short and the health factor say so; a missing view leaves its figures not available, never zero", async () => {
@@ -246,6 +267,41 @@ test("the USDC lent on Blend is the USDC row's supply in holdings(), shown with 
   // Without a NAV read, the amount alone.
   const noNav = textOf(renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics: { ...m, nav: { ok: false, reason: "Not available: x" } }, net: TESTNET, assetSymbol: client.assetSymbol })));
   assert.ok(noNav.includes("USDC lent on Blend 13.7737091 USDC USDC supplied"), noNav);
+  // The figure is the link to the vault's Positions entry in the pool's storage, and says so under its source.
+  const render = (metrics) => renderToStaticMarkup(React.createElement(live(lib).LiveMetrics, { metrics, net: TESTNET, assetSymbol: client.assetSymbol }));
+  assert.deepEqual(anchors(render(m)).find((a) => a.text === "13.7737091 USDC")?.href, positionHref(TESTNET, POOL));
+  assert.ok(textOf(render(m)).includes("until the keeper recalls it Click the figure to check it on chain: the Blend pool's storage holds it in pool tokens, which times the pool's b_rate for USDC give this figure."));
+  // With no debt, "None" and "No short open" are the links: the entry's empty liabilities map is the proof.
+  assert.deepEqual(anchors(render(m)).filter((a) => ["None", "No short open"].includes(a.text)).map((a) => [a.text, a.href, a.title.endsWith("An empty map is no debt.")]),
+    [["None", positionHref(TESTNET, POOL), true], ["No short open", positionHref(TESTNET, POOL), true]]);
+  // No Blend link without a pool, nor while no holdings row has a supply, collateral or debt
+  // (the pool's first row could then be another address's); the spot balances keep theirs.
+  const unpositioned = { ...m, holdings: { ...m.holdings, value: m.holdings.value.map((h) => ({ ...h, supply: 0n })) }, lent: { ...m.lent, value: 0n } };
+  for (const metrics of [{ ...m, pool: null }, { ...m, pool: undefined }, unpositioned]) {
+    const html = render(metrics);
+    assert.deepEqual(anchors(html).map((a) => a.href), [`${TESTNET.explorerUrl}/contract/${TESTNET.vault}`, `${TESTNET.explorerUrl}/contract/${TESTNET.vault}`]);
+    assert.ok(!textOf(html).includes("Click the figure"));
+  }
+  // An asset the vault does not hold in the pool (config().pool_assets) has no Blend figure read from it: its cells link nowhere.
+  assert.deepEqual(m.poolAssets, [USDC, XLM]);
+  assert.deepEqual(anchors(render({ ...m, poolAssets: [USDC] })).map((a) => a.text), ["0 USDC", "13.7737091 USDC", "20.6421058", "13.7737091", "0", "0", "0.0186024"]);
+  // No link where the read failed.
+  const failed = { ok: false, reason: "Not available: x" };
+  assert.deepEqual(anchors(render({ ...m, holdings: failed, collateral: failed, lent: failed, debts: failed, short: failed })), []);
+});
+
+test("the links to the chain: the researcher's Stellar Expert URLs of the vault's Positions entry, on mainnet and testnet", () => {
+  const { lib } = chain();
+  const { positionUrl } = live(lib);
+  const supplied = [{ supply: 1n, collateral: 0n, debt: 0n }];
+  const mainnet = { explorerUrl: "https://stellar.expert/explorer/public", vault: "CB2GDECXYRZGSMTVUEKDLWMP2PTPJK6HCM6EDR5Y5TNMD37KJQBE4ZG5" };
+  assert.equal(positionUrl(mainnet, "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO", supplied),
+    "https://stellar.expert/explorer/public/contract/CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO/storage?cursor=jt%2BEdV%2F8ypOmtkIIYrq%2F0ergbZ%2BCedjsekDb8q1ZTw0");
+  assert.equal(positionUrl(TESTNET, "CDWFAZ3ATRBZJ6XUPYTQDIJQH5GNKTURFDZCDF6YYTZYJVOCTNXXBBTZ", supplied),
+    "https://stellar.expert/explorer/testnet/contract/CDWFAZ3ATRBZJ6XUPYTQDIJQH5GNKTURFDZCDF6YYTZYJVOCTNXXBBTZ/storage?cursor=%2B1tW7efziiNu5NmEix4aIMWhIlNOsBYKptIBL2a1eEk");
+  // A debt alone is a position; no pool, no rows or only empty rows give none.
+  assert.ok(positionUrl(TESTNET, POOL, [{ supply: 0n, collateral: 0n, debt: 5n }]));
+  for (const [pool, rows] of [[null, supplied], [undefined, supplied], [POOL, null], [POOL, [{ supply: 0n, collateral: 0n, debt: 0n }]]]) assert.equal(positionUrl(TESTNET, pool, rows), null);
 });
 
 test("health factor: not available on a stale, missing, non-positive or future oracle price; the age bound is the smaller of max_price_age and one day", async () => {
