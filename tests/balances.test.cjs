@@ -740,7 +740,11 @@ test("mainnet mode with a mainnet deployment (config only): the card shows that 
   assert.deepEqual(nodes(tree).find(node => node.type?.loader).props, { indexer: "vaults/mainnet-fixture" });
   assert.match(text(tree), /Mainnet vault · mainnet-fixture/);
   assert.deepEqual(links(tree), ["/stellar_tf_vault", "/stellar_tf_vault/mainnet"]);
-  assert.ok(!/testnet|simulated|Sharpe/i.test(text(tree)), text(tree));
+  // While the live track is short, the simulated Sharpe sits beside the indexed figures; no testnet figure.
+  assert.match(text(tree), /Sharpe · annualized · simulated0\.84/);
+  assert.ok(!/testnet|Market cap/i.test(text(tree)), text(tree));
+  const inBasket = vaultCard(h, "mainnet", { hasBasket: true, correlation: { status: "available", correlation: 0.2, simulated: true } });
+  assert.match(text(inBasket), /ρ 0\.20 · simulated/);
   const note = text(h.Sidecar({ network: "mainnet", basket: ["ETESIA-TF"], coins: [], analytics: null, analyticsLoading: false, removeFromBasket() {} }));
   assert.ok(note.includes("a simulated $1 share price: not the mainnet vault's indexed share price."));
 });

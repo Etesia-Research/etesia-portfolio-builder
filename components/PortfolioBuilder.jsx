@@ -200,10 +200,12 @@ function CoinCard({ coin, network, selected, correlation, correlationLoading, ha
   const mcapFrac = coin.mcap > 0 && maxMcap > 1 ? Math.min(1, Math.log10(coin.mcap) / Math.log10(maxMcap)) : 0;
   const corr = correlation?.status === 'available' ? correlation.correlation : null;
   // A vault's card shows only the active network's vault: where it is deployed,
-  // its indexed figures replace the simulated research analytics.
+  // its indexed figures, and on testnet they replace the simulated research analytics.
   const vault = VAULTS.find(v => v.coin === coin.id);
   const deployment = vault ? vault.networks[network] : null;
   const indexedVault = Boolean(deployment);
+  // The simulated research analytics: on mainnet beside the indexed figures too, while the live track is short.
+  const research = !indexedVault || network === 'mainnet';
   return (
     <div className={`product-card-wrap ${selected ? 'is-selected' : ''}`}>
     <button type="button" className={`coin-card ${selected ? 'selected' : ''}`} onClick={onToggle} data-tk={coin.tk} aria-pressed={selected} disabled={!selectable}>
@@ -214,10 +216,11 @@ function CoinCard({ coin, network, selected, correlation, correlationLoading, ha
       {coin.simulated && !vault && <div className="product-status">Under construction · simulated returns</div>}
       {!coin.simulated && !coin.allocationSupported && <div className="product-status">Analytics only · allocation API update required</div>}
       {['eth', 'btc'].includes(coin.id) && <div className="data-note">Underlying price history</div>}
-      {hasBasket && !indexedVault && <div className={`corr-pill ${corr == null ? '' : corrColor(corr)}`} title={metricNote(correlation, correlation?.error)}>
+      {hasBasket && research && <div className={`corr-pill ${corr == null ? '' : corrColor(corr)}`} title={metricNote(correlation, correlation?.error)}>
         {correlationLoading ? 'ρ loading…' : corr == null ? 'ρ unavailable' : `ρ ${corr.toFixed(2)}${correlation.simulated ? ' · simulated' : ''}${correlation.stale ? ' · stale' : ''}`}
       </div>}
-      {indexedVault ? <VaultCatalogEntry indexer={deployment.indexer} /> : <>
+      {indexedVault && <VaultCatalogEntry indexer={deployment.indexer} />}
+      {research && <>
       <div className="stats">
         {!vault && <div title={`${coin.marketCap.reason || ''} ${coin.marketCap.as_of ? fmtDate(coin.marketCap.as_of) : ''}`}>
           <div className="stat-label">{coin.marketCap.basis === 'issuer_net_value' ? 'Issuer net value' : 'Market cap'}{coin.marketCap.stale && coin.mcap != null ? ' · stale' : ''}</div>
@@ -230,7 +233,7 @@ function CoinCard({ coin, network, selected, correlation, correlationLoading, ha
       </div>
       <div className="data-note">{metricNote(coin.analytics, coin.analyticsError)}</div>
       </>}
-      {hasBasket && !indexedVault && !correlationLoading && corr == null && <div className="data-note">{correlation?.reason || correlation?.error || 'Correlation unavailable'}</div>}
+      {hasBasket && research && !correlationLoading && corr == null && <div className="data-note">{correlation?.reason || correlation?.error || 'Correlation unavailable'}</div>}
     </button>
     {vault && <div className="product-links">
       {network === 'mainnet' && <a href={vault.factsheet} aria-label={`Open the ${vault.name} strategy factsheet`}>Factsheet <span aria-hidden="true">↗</span></a>}
