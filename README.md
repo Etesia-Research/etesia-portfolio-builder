@@ -2,6 +2,8 @@
 
 A web app for building a risk-balanced portfolio of Stellar assets and Etesia-TF, a trend-following vault on Stellar. It also has a vault page for deposits, withdrawals and indexed vault metrics, and a strategy factsheet.
 
+Live on Stellar mainnet: https://portfolioatelier.etesiar.com/stellar_tf_vault/mainnet
+
 Live on testnet: https://portfolioatelier.etesiar.com/?network=testnet
 
 Vault contracts, testnet deployment and transaction archive: https://github.com/Etesia-Research/stellar_vault

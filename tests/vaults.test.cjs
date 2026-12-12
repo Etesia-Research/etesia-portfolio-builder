@@ -242,7 +242,7 @@ test("the card's sentence is the current strategy until mainnet deposits open, t
   const launched = { ...vaults, VAULTS: [{ ...vault, deposits: { mainnet: true, testnet: true } }] };
   launched.findVault = (slug) => launched.VAULTS.find(v => v.slug === slug);
   const html = await render({ vault: "stellar_tf_vault", network: "mainnet" }, launched);
-  assert.ok(html.includes("A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool, not enabled yet. Capital outside the trend positions is held in USTRY reserves and a USDC buffer."));
+  assert.ok(html.includes("A systematic trend-following strategy with risk-parity allocation across XLM and AQUA, long only in AQUA, with an XLM short through one Blend pool. Capital outside the trend positions is held in USTRY reserves and a USDC buffer."));
   assert.ok(!html.includes("ETH") && !html.includes("long-only"));
 });
 

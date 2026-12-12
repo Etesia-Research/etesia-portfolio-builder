@@ -86,13 +86,13 @@ export default async function VaultFactsheet() {
           <div className="factsheet-kicker">Stellar trend-following vault</div>
           <h1>Etesia<span>-TF</span><sup>01</sup></h1>
           <p className="factsheet-deck">Follow the trend.<br /><em>Keep risk in perspective.</em></p>
-          <p className="factsheet-intro">A systematic, long-only approach to digital assets. Etesia-TF combines trend-following with risk-parity allocation, adapting exposure as market conditions change.</p>
+          <p className="factsheet-intro">A systematic, long/short approach to digital assets. Etesia-TF combines trend-following with risk-parity allocation, adapting exposure as market conditions change.</p>
         </div>
         <aside className="factsheet-identity" aria-label="Strategy profile">
           <img src="/logos/etesia.svg" alt="Etesia Research" width="64" height="64" />
           <div className="factsheet-kicker">Strategy factsheet</div>
           <dl>
-            <div><dt>Approach</dt><dd>Systematic · long-only</dd></div>
+            <div><dt>Approach</dt><dd>Systematic · long/short</dd></div>
             <div><dt>Universe</dt><dd>4 digital assets</dd></div>
             <div><dt>Reference currency</dt><dd>USDC</dd></div>
             <div><dt>Review cycle</dt><dd>Daily</dd></div>
@@ -110,7 +110,7 @@ export default async function VaultFactsheet() {
       <section className="factsheet-section" aria-labelledby="approach-title">
         <div className="factsheet-section-heading"><span className="factsheet-number">01 / THE APPROACH</span><h2 id="approach-title">A disciplined way to participate.</h2></div>
         <div className="factsheet-principles">
-          <article><span>Observe</span><h3>Let price trends lead.</h3><p>The strategy evaluates market trends each day. {launched ? "It can increase long exposure when trends are positive and reduce it when they weaken. AQUA is held long only; XLM can also be held short, borrowed from one Blend pool. XLM shorts are not enabled yet." : "It can increase long exposure when trends are positive and reduce it when they weaken, without taking short positions."}</p></article>
+          <article><span>Observe</span><h3>Let price trends lead.</h3><p>The strategy evaluates market trends each day. {launched ? "It can increase long exposure when trends are positive and reduce it when they weaken. AQUA is held long only; XLM can also be held short, borrowed from one Blend pool." : "It can increase long exposure when trends are positive and reduce it when they weaken, without taking short positions."}</p></article>
           <article><span>Balance</span><h3>Allocate with risk in mind.</h3><p>Risk-parity weights balance the model’s risk contributions across the selected universe. Trend and volatility adjustments then determine the capital assigned to each asset.</p></article>
           <article><span>Adapt</span><h3>Leave room for reserves.</h3><p>Capital outside the trend positions is allocated to reserves and a settlement buffer. USTRY is the reserve asset; USDC supports settlement.</p></article>
         </div>

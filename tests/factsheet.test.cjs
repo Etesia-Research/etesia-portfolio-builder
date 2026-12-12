@@ -82,7 +82,10 @@ test("the release that opens mainnet deposits brings the factsheet universe to t
   for (const html of [before, after]) assert.ok(!html.includes("network fee") && !html.includes("XLM support"), html);
   // A211: the two long-only sentences are replaced at the same release.
   assert.ok(before.includes("without taking short positions") && !after.includes("without taking short positions"));
-  assert.ok(after.includes("AQUA is held long only; XLM can also be held short, borrowed from one Blend pool. XLM shorts are not enabled yet."));
+  assert.ok(after.includes("AQUA is held long only; XLM can also be held short, borrowed from one Blend pool."));
+  // D9-09: the gate on the engine's shorts is lifted; the header names the long/short vault, and no sentence says the shorts are off.
+  assert.ok(after.includes("A systematic, long/short approach to digital assets.") && after.includes("Systematic · long/short"));
+  assert.ok(!after.includes("not enabled yet") && !after.includes("long-only approach") && !after.includes("Systematic · long-only"));
   const description = (open) => { const page = pageWith(snapshot, report, launch(open)); return page.metadata.description; };
   assert.match(description(false), /long-only trend strategy/);
   assert.equal(description(true), "Explore the Etesia-TF trend strategy, long only in AQUA and long or short in XLM, its selected universe, risk-parity allocation and historical research reports.");
