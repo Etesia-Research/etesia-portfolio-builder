@@ -233,6 +233,7 @@ function CoinCard({ coin, network, selected, correlation, correlationLoading, ha
       {hasBasket && !indexedVault && !correlationLoading && corr == null && <div className="data-note">{correlation?.reason || correlation?.error || 'Correlation unavailable'}</div>}
     </button>
     {vault && <div className="product-links">
+      {network === 'mainnet' && <a href={vault.factsheet} aria-label={`Open the ${vault.name} strategy factsheet`}>Factsheet <span aria-hidden="true">↗</span></a>}
       <a href={vaultHref(vault, network)} aria-label={`Open the ${vault.name} ${network} vault page`}>Open vault <span aria-hidden="true">→</span></a>
     </div>}
     </div>

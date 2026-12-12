@@ -103,7 +103,7 @@ export default async function VaultFactsheet() {
         </aside>
       </header>
       <div className="factsheet-edition">
-        <span><span className="factsheet-dot" aria-hidden="true" /> Under construction · simulated strategy</span>
+        <span><span className="factsheet-dot" aria-hidden="true" /> Vault live on Stellar mainnet · simulated backtest</span>
         <span>{snapshot ? `Market data as of ${date(snapshot.market_data_as_of)} · 00:00 UTC` : "Market data temporarily unavailable"}</span>
       </div>
 
@@ -168,7 +168,7 @@ export default async function VaultFactsheet() {
       </section>
 
       <footer className="factsheet-footer">
-        <div><h2>Research with perspective.</h2><p>Backtested performance is hypothetical and does not predict future results. Digital assets can experience substantial losses; trend-following can lag reversals and struggle in sideways markets. Reserves also carry issuer, price and liquidity risks. This research preview is not an operating vault, an investment recommendation or an offer to invest.</p></div>
+        <div><h2>Research with perspective.</h2><p>Backtested performance is hypothetical and does not predict future results. Digital assets can experience substantial losses; trend-following can lag reversals and struggle in sideways markets. Reserves also carry issuer, price and liquidity risks. This research is not the vault's actual results, an investment recommendation or an offer to invest.</p></div>
         <a href="/">Return to Portfolio Atelier <span aria-hidden="true">↗</span></a>
         <div className="factsheet-colophon"><span>ETESIA RESEARCH</span><span>Stellar · Etesia-TF · Strategy factsheet</span></div>
       </footer>

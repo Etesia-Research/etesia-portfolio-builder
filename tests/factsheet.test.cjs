@@ -89,6 +89,9 @@ test("the release that opens mainnet deposits brings the factsheet universe to t
   const description = (open) => { const page = pageWith(snapshot, report, launch(open)); return page.metadata.description; };
   assert.match(description(false), /long-only trend strategy/);
   assert.equal(description(true), "Explore the Etesia-TF trend strategy, long only in AQUA and long or short in XLM, its selected universe, risk-parity allocation and historical research reports.");
+  // The vault is live: no sentence calls the page a preview or the vault not operating.
+  assert.ok(after.includes("Vault live on Stellar mainnet · simulated backtest") && after.includes("This research is not the vault&#x27;s actual results"), after);
+  assert.ok(!after.includes("Under construction") && !after.includes("not an operating vault"));
   // As released, mainnet deposits are on: the factsheet shows the launch list.
   assert.deepEqual(universe(renderToStaticMarkup(await pageWith(snapshot, report)())), ["XLM", "AQUA"]);
 });

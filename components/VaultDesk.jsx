@@ -423,7 +423,8 @@ export default function VaultDesk({ slug, network }) {
     {networkError && <p role="alert" className="data-banner" style={{ color: 'var(--bad)' }}>{networkError} Switch networks in the wallet, then return to this tab to re-check.</p>}
 
     <div className="section-bar"><span className="num-mark">01</span><h2>Vault — strategy, live metrics and contract status</h2><span className="meta">Contract reads · indexer</span></div>
-    <section className="execution-routes"><p className="vault-strategy">{vault.longShort}</p></section>
+    <section className="execution-routes"><p className="vault-strategy">{vault.longShort}</p>
+      <p><a className="factsheet-text-link" href={vault.factsheet}>Strategy factsheet and simulated backtest <span aria-hidden="true">↗</span></a></p></section>
     <LiveMetrics metrics={live.metrics} net={net} assetSymbol={assetSymbol} readAt={live.readAt} />
     <ContractStatus status={live.status} net={net} />
     <Contained data={indexed}><VaultMetrics indexed={indexed} client={client} /></Contained>

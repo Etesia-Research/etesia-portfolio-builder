@@ -726,7 +726,8 @@ test("mainnet mode: the vault card shows only mainnet research figures and links
   assert.equal(nodes(tree).some(node => node.type?.loader), false); // no indexed testnet figures are mounted
   assert.match(text(tree), /Mainnet vault not deployed yet/);
   assert.match(text(tree), /Sharpe · annualized · simulated/);
-  assert.deepEqual(links(tree), ["/stellar_tf_vault/mainnet"]);
+  assert.deepEqual(links(tree), ["/stellar_tf_vault", "/stellar_tf_vault/mainnet"]);
+  assert.match(text(tree), /Factsheet/);
   assert.match(text(tree), /Open vault/);
   assert.ok(!/testnet|pre-2026|indexed|Market cap/i.test(text(tree)));
   // One figure: the vault has no market cap.
@@ -738,7 +739,7 @@ test("mainnet mode with a mainnet deployment (config only): the card shows that 
   const tree = vaultCard(h, "mainnet");
   assert.deepEqual(nodes(tree).find(node => node.type?.loader).props, { indexer: "vaults/mainnet-fixture" });
   assert.match(text(tree), /Mainnet vault · mainnet-fixture/);
-  assert.deepEqual(links(tree), ["/stellar_tf_vault/mainnet"]);
+  assert.deepEqual(links(tree), ["/stellar_tf_vault", "/stellar_tf_vault/mainnet"]);
   assert.ok(!/testnet|simulated|Sharpe/i.test(text(tree)), text(tree));
   const note = text(h.Sidecar({ network: "mainnet", basket: ["ETESIA-TF"], coins: [], analytics: null, analyticsLoading: false, removeFromBasket() {} }));
   assert.ok(note.includes("a simulated $1 share price: not the mainnet vault's indexed share price."));
