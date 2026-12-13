@@ -262,7 +262,7 @@ function Sidecar({ basket, coins, removeFromBasket, analytics, analyticsLoading,
       <div className="data-note">Up to 3Y · equal initial weights · buy and hold · USD · 0% risk-free rate. Correlation averages distinct product pairs.</div>
       <div className="data-note">{analyticsLoading ? 'Calculating basket metrics…' : analytics?.error || (analytics?.window_end ? `Window · ${fmtCloseDate(analytics.window_start)} to ${fmtCloseDate(analytics.window_end)}${analytics.stale ? ' · stale data' : ''}` : '')}</div>
     </div>}
-    <p className="data-note">Sharpe uses the arithmetic mean of daily portfolio returns, not CAGR or an average of product ratios. With negative returns, lower volatility can make Sharpe more negative.</p>
+    <p className="data-note">Sharpe uses the mean of daily log portfolio returns, not an average of product ratios. With negative returns, lower volatility can make Sharpe more negative.</p>
     <p className="data-note">ρ compares each product with this basket over up to three years, using equal capital at the start of the window and fixed quantities thereafter.</p>
     {basket.includes('ETESIA-TF') && <p className="data-note">Basket metrics include simulated vault returns. The vault is included in allocation using simulated history and a simulated $1 share price: {simulatedShareReason(VAULTS.find(v => v.coin === 'etesia-tf'), network)}.</p>}
   </aside>;

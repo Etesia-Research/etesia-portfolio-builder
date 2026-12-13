@@ -69,7 +69,7 @@ Statements that hold on one network only are marked **Mainnet** or **Testnet**. 
 - Each allocation stays in USD cash at 0% until its asset's first available close, then buys and holds without rebalancing.
 - Later start dates are shown. All metrics use the full curve.
 - This is a retrospective illustration and excludes trading costs.
-- Sharpe is the arithmetic mean of daily returns divided by their sample standard deviation, times √365, at a 0% risk-free rate. CAGR divided by volatility is not the displayed Sharpe.
+- Sharpe is the mean of daily log returns divided by their sample standard deviation, times √365, at a 0% risk-free rate. It tracks compounded growth: a volatile asset that does not grow has a Sharpe near zero.
 - The one-year risk-model estimate and the three-year historical volatility use different windows, weights and scopes, and are labeled separately.
 - Internal gaps, stale tails, missing history or a changed market snapshot show an explicit unavailable state.
 
